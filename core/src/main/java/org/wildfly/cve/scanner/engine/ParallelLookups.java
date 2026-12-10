@@ -1,0 +1,125 @@
+/*
+ * Copyright The WildFly Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package org.wildfly.cve.scanner.engine;
+
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Function;
+
+import org.wildfly.cve.scanner.LookupException;
+import org.wildfly.cve.scanner.ScanLog;
+import org.wildfly.cve.scanner.cache.CacheBucket;
+import org.wildfly.cve.scanner.cache.ResponseCache;
+
+/**
+ * Runs independent lookups concurrently.
+ */
+final class ParallelLookups {
+
+    private static final int PROGRESS_STEPS = 10;
+
+    private final int workers;
+    private final ScanLog log;
+    private final ResponseCache cache;
+
+    ParallelLookups(final int workers, final ScanLog log, final ResponseCache cache) {
+        this.workers = Math.max(1, workers);
+        this.log = log;
+        this.cache = cache;
+    }
+
+    /**
+     * Applies a lookup to every key. A key whose lookup fails is reported as a warning and left out of the result.
+     * <p>
+     * The progress is reported when some answers are not cached yet and have to be downloaded, along with the location of
+     * the cache being populated.
+     *
+     * @param keys the keys
+     * @param lookup the lookup
+     * @param description what is looked up, for the progress and the warnings, in the singular
+     * @param bucket where the answers of the lookups are cached
+     * @param <K> the key type
+     * @param <V> the value type
+     * @return the values of the successful lookups, in the iteration order of the keys
+     */
+    <K, V> Map<K, V> run(final Collection<K> keys, final Function<K, V> lookup, final String description,
+            final CacheBucket bucket) {
+        final Map<K, V> results = new LinkedHashMap<>();
+        if (keys.isEmpty()) {
+            return results;
+        }
+        final Set<K> missing = new HashSet<>();
+        for (K key : keys) {
+            if (!cache.contains(bucket, key.toString())) {
+                missing.add(key);
+            }
+        }
+        final String plural = plural(description);
+        final int total = missing.size();
+        if (total == 0) {
+            log.info(keys.size() + " " + plural + " found in the cache");
+        } else {
+            log.progress("Downloading " + total + " " + plural + " (" + (keys.size() - total) + " cached)"
+                    + cache.location(bucket).map(path -> ", populating the cache " + path).orElse(""));
+        }
+        final int step = Math.max(1, total / PROGRESS_STEPS);
+        final int[] done = { 0 };
+        final ExecutorService executor = Executors.newFixedThreadPool(Math.min(workers, keys.size()));
+        try {
+            final Map<K, Future<V>> futures = new LinkedHashMap<>();
+            for (K key : keys) {
+                futures.put(key, executor.submit(() -> {
+                    try {
+                        return lookup.apply(key);
+                    } finally {
+                        if (missing.contains(key)) {
+                            reportDownloaded(done, step, total, plural);
+                        }
+                    }
+                }));
+            }
+            for (Map.Entry<K, Future<V>> entry : futures.entrySet()) {
+                try {
+                    final V value = entry.getValue().get();
+                    if (value != null) {
+                        results.put(entry.getKey(), value);
+                    }
+                } catch (ExecutionException e) {
+                    log.warn("Failed to look up " + description + " " + entry.getKey() + ": "
+                            + (e.getCause() instanceof LookupException ? e.getCause().getMessage() : e.getCause()));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new LookupException("Interrupted while looking up " + description, e);
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        return results;
+    }
+
+    /** Reports in the order of the counts, whichever worker completes. */
+    private void reportDownloaded(final int[] done, final int step, final int total, final String plural) {
+        synchronized (done) {
+            final int count = ++done[0];
+            if (count % step == 0 || count == total) {
+                log.progress("  " + plural + ": " + count + "/" + total + " (" + count * 100 / total + "%)");
+            }
+        }
+    }
+
+    private static String plural(final String description) {
+        return description.endsWith("y") ? description.substring(0, description.length() - 1) + "ies"
+                : description + "s";
+    }
+}

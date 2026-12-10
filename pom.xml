@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright The WildFly Authors
+  ~ SPDX-License-Identifier: Apache-2.0
+  -->
+
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.jboss</groupId>
+        <artifactId>jboss-parent</artifactId>
+        <version>55</version>
+    </parent>
+
+    <groupId>org.wildfly.tools</groupId>
+    <artifactId>wildfly-cve-scanner-parent</artifactId>
+    <version>1.0.0.Final-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>WildFly CVE Scanner - Parent</name>
+    <description>Scans CycloneDX SBOMs of WildFly / JBoss EAP for known vulnerabilities (OSV.dev and Red Hat CSAF VEX)
+        and produces an enriched CycloneDX SBOM.</description>
+
+    <licenses>
+        <license>
+            <name>Apache License 2.0</name>
+            <url>https://repository.jboss.org/licenses/apache-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <properties>
+        <!-- Require at least Java 17 to compile and run -->
+        <jdk.min.version>17</jdk.min.version>
+        <maven.compiler.release>17</maven.compiler.release>
+
+        <version.com.fasterxml.jackson>2.22.4</version.com.fasterxml.jackson>
+        <version.dev.cyberstamp.assembly-sbom>0.1.11</version.dev.cyberstamp.assembly-sbom>
+        <version.info.picocli>4.7.7</version.info.picocli>
+        <version.org.assertj>3.27.7</version.org.assertj>
+        <version.org.cyclonedx>13.5.0</version.org.cyclonedx>
+        <version.org.junit.jupiter>6.1.3</version.org.junit.jupiter>
+    </properties>
+
+    <modules>
+        <module>core</module>
+        <module>cli</module>
+    </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${version.com.fasterxml.jackson}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${version.org.junit.jupiter}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>wildfly-cve-scanner-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.cyberstamp.maven.assembly.sbom</groupId>
+                <artifactId>assembly-sbom-core</artifactId>
+                <version>${version.dev.cyberstamp.assembly-sbom}</version>
+            </dependency>
+            <dependency>
+                <groupId>info.picocli</groupId>
+                <artifactId>picocli</artifactId>
+                <version>${version.info.picocli}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.cyclonedx</groupId>
+                <artifactId>cyclonedx-core-java</artifactId>
+                <version>${version.org.cyclonedx}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.assertj</groupId>
+                <artifactId>assertj-core</artifactId>
+                <version>${version.org.assertj}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>
