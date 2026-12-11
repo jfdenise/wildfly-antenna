@@ -6,20 +6,13 @@ in [cli.md](cli.md).
 
 ## Purpose
 
-The scanner finds the known vulnerabilities of the components of a WildFly or JBoss EAP distribution, and prints them as
-a table with a summary by severity. From the CycloneDX SBOM of a packaged server it also writes the same SBOM enriched
+The scanner finds the known vulnerabilities of the components of a WildFly distribution, and prints them as
+a table with a summary by severity. From the CycloneDX SBOM of a provisioned server it also writes the same SBOM enriched
 with them. From a channel manifest it only prints the table.
 
-The central design decision is that **a component is either upstream or downstream, and the two are not scanned the
-same way**:
-
-- An **upstream** component is a community build. Its vulnerabilities come from public vulnerability databases, matched
-  on the exact package and version.
-- A **downstream** component is a Red Hat build (JBoss EAP). Red Hat backports fixes without changing the upstream
-  version, so a database keyed on upstream versions reports vulnerabilities Red Hat has already fixed. For these
-  components Red Hat's own security data is authoritative. See [jboss-eap.md](jboss-eap.md).
-
-Every other choice (what is queried, what is suppressed, how confident a finding is) follows from this split.
+The central design decision is that vulnerabilities are matched on the **exact package and version** of each component,
+against public vulnerability databases. Every other choice (what is queried, what is suppressed, how confident a finding
+is) follows from it.
 
 ## Modules
 
@@ -38,10 +31,9 @@ thin front ends over `CveScanner.create(ScanOptions).scan(input, output)`.
 
 | Package | Responsibility |
 |---|---|
-| `sbom` | Locates and reads the input (SBOM file, compressed SBOM, installation directory, bootable JAR). Classifies components as upstream or downstream (`ProductCpes`). |
+| `sbom` | Locates and reads the input (SBOM file, compressed SBOM, installation directory, bootable JAR). |
 | `model` | Scanner model, independent of any SBOM format: `SbomComponent`, `VulnerabilityRecord`, `AffectedComponent`, `Analysis`, `SeverityRating`. |
 | `osv` | OSV.dev client and parser: batch query by package and version, vulnerability documents. |
-| `redhat` | Red Hat client and parser: package search, CSAF VEX documents, VEX state interpretation. |
 | `nvd` | NVD CVE API client, and the curated Maven artifact to CPE mapping (the NVD fallback). |
 | `suppression` | The WildFly triage rules: loading, expiry, matching. |
 | `exploit` | CISA KEV and FIRST EPSS enrichment. |
@@ -58,31 +50,23 @@ Maven resolution (`wildfly-glow-maven-resolver`, `channel-core`), which `core` m
 | Class | Responsibility |
 |---|---|
 | `ManifestResolver` | Parses `groupId:artifactId[:version]`, a missing version being resolved to the latest final one (`getLatestFinalVersion` over `[0,)`: no Alpha, Beta, CR or SNAPSHOT), resolves the manifest artifact (classifier `manifest`, extension `yaml`) with the WildFly Glow Maven resolver (user Maven settings, else Central, Red Hat GA, JBoss and Spring repositories; local repository as cache), then the manifests it `requires`, each loaded once. |
-| `ManifestSbom` | Turns the streams into an in-memory `ScannedSbom`: one `pkg:maven` component per stream with a fixed version. A stream with a version pattern is skipped, a stream already provided by another manifest is not repeated. No CPE, so every component is upstream. |
+| `ManifestSbom` | Turns the streams into an in-memory `ScannedSbom`: one `pkg:maven` component per stream with a fixed version. A stream with a version pattern is skipped, a stream already provided by another manifest is not repeated. |
 | `ManifestScanner` | Resolves, builds the SBOM and calls `CveScanner.scan(ScannedSbom)`. |
 
 Nothing is written: no SBOM, only the `ScanResult` rendered as the findings table. A manifest lists the versions of the
-artifacts WildFly uses, so the scan is upstream only (OSV.dev, and the WildFly suppressions).
+artifacts WildFly uses, so the scan uses OSV.dev and the WildFly suppressions.
 
 ## Scan pipeline
 
 ```mermaid
 flowchart TD
-    A[Input: SBOM, .gz, directory, bootable JAR] --> B[SbomReader: components + product CPEs]
-    B --> C{Per component:<br/>Red Hat built?}
-    C -->|upstream| U[OSV.dev<br/>exact package + version]
-    C -->|downstream| D1[OSV.dev]
-    C -->|downstream| D2[Red Hat package search<br/>+ CSAF VEX per CVE]
+    A[Input: SBOM, .gz, directory, bootable JAR] --> B[SbomReader: components]
+    B --> U[OSV.dev<br/>exact package + version]
     U --> N{OSV found nothing<br/>and artifact mapped?}
     N -->|yes, --nvd-fallback| NVD[NVD by CPE and version]
-    N -->|no| S
-    NVD --> S
-    S{SBOM has no<br/>downstream component?}
-    S -->|yes| SUP[Apply WildFly suppressions]
-    S -->|no| COR
-    SUP --> COR
-    D1 --> COR[VulnerabilityCorrelator:<br/>merge into one record per CVE]
-    D2 --> COR
+    N -->|no| SUP
+    NVD --> SUP[Apply WildFly suppressions]
+    SUP --> COR[VulnerabilityCorrelator:<br/>merge into one record per CVE]
     COR --> X[KEV + EPSS enrichment]
     X --> W[SbomEnricher: write enriched CycloneDX]
     X --> T[FindingsTable]
@@ -92,28 +76,20 @@ flowchart TD
 
 1. **Read.** `SbomReader` flattens the nested components, recording for each the component it is nested in
    (`SbomComponent.shadedIn`, shown as `SHADED IN` in the table), completes missing group, name and version from the
-   purl, and reads the product CPEs (the root component CPE and the `framework` components).
-2. **Classify.** `ProductCpes.resolve(component)` returns a Red Hat CPE for a downstream component and nothing for an
-   upstream one.
-3. **OSV lookup (all components).** One batch query for all distinct packages, then one request per distinct
+   purl.
+2. **OSV lookup.** One batch query for all distinct packages, then one request per distinct
    vulnerability for its details.
-4. **NVD fallback (optional, upstream only).** Components OSV reported nothing for, whose artifact is in the CPE
+3. **NVD fallback (optional).** Components OSV reported nothing for, whose artifact is in the CPE
    mapping, are looked up in NVD by CPE.
-5. **Suppressions (WildFly only).** Applied to OSV and NVD findings, and only when the SBOM contains no downstream
-   component.
-6. **Red Hat lookup (downstream only).** Skipped entirely when there is no downstream component.
-7. **Correlate.** `VulnerabilityCorrelator` merges everything into one `VulnerabilityRecord` per CVE.
-8. **Enrich with exploit data (optional).** CISA KEV and EPSS, each one only when enabled, for the CVE ids found.
-9. **Write.** The CycloneDX `vulnerabilities` array replaces the one in the document, and the scanner is recorded in
+4. **Suppressions.** The WildFly triage rules, applied to OSV and NVD findings.
+5. **Correlate.** `VulnerabilityCorrelator` merges everything into one `VulnerabilityRecord` per CVE.
+6. **Enrich with exploit data (optional).** CISA KEV and EPSS, each one only when enabled, for the CVE ids found.
+7. **Write.** The CycloneDX `vulnerabilities` array replaces the one in the document, and the scanner is recorded in
    `metadata.tools`.
 
 ## Design decisions
 
-**Per component, not per SBOM, for the source of truth; per SBOM, for suppressions.** One SBOM can mix Red Hat builds
-and upstream libraries, so each component is classified on its own, and a SBOM with any Red Hat build is treated as EAP
-for the suppressions. The reasons are in [jboss-eap.md](jboss-eap.md#2-classification).
-
-**OSV is the primary source for upstream.** OSV matches the exact ecosystem, package name and version and evaluates the
+**OSV is the primary source.** OSV matches the exact ecosystem, package name and version and evaluates the
 affected ranges itself. NVD matches on CPEs, which are fuzzy for Java libraries (the same CPE covers different
 artifacts), and produces false positives that the WildFly team suppresses by hand. OSV avoids most of them.
 
@@ -140,25 +116,23 @@ a fake client with canned answers.
 |---|---|---|
 | `osv` | OSV query result per package and version | 24 hours |
 | `osv_vuln` | OSV vulnerability document | 7 days |
-| `rh_pkg` | Red Hat CVEs per package name | 24 hours |
-| `csaf_vex` | Red Hat VEX document per CVE | 7 days |
 | `kev` | CISA KEV catalog, reduced | 24 hours |
 | `epss` | EPSS score per CVE (a CVE with no score is cached as empty) | 24 hours |
 | `nvd` | NVD answer per CPE name | 24 hours |
 | `suppressions` | Last suppressions document fetched from a URL | refreshed every scan |
 
-The expiry of the first four buckets is `--cache-max-age` (24 hours), the documents being kept 7 times longer as they
-rarely change. An expired entry is downloaded again, and falls back to the stale copy, with a warning, when the service
+The expiry of the OSV query is `--cache-max-age` (24 hours), the vulnerability documents being kept 7 times longer as
+they rarely change. An expired entry is downloaded again, and falls back to the stale copy, with a warning, when the service
 cannot be reached (`CachedFetch` for the single documents, `OsvClient` for the batches). An empty OSV answer expires like
 any other, so a package without advisory is asked again the next day.
 
 ## Concurrency
 
-`ParallelLookups` runs independent lookups (OSV vulnerability details, Red Hat package searches, VEX documents) on a
+`ParallelLookups` runs independent lookups (OSV vulnerability details) on a
 fixed pool of `--workers` threads (default 20). A lookup that fails is logged and left out. NVD is queried
 sequentially, one request at a time, to respect its rate limit.
 
-Red Hat answers HTTP 403 (not only 429) when it receives too many requests. `JdkJsonHttpClient` retries such a request up
+A service may answer HTTP 429, or 403, when it receives too many requests. `JdkJsonHttpClient` retries such a request up
 to 5 times, honouring `Retry-After` or backing off exponentially, and `LookupException.isThrottled()` identifies it.
 `ParallelLookups` groups the lookups that are still refused in a single warning, instead of one line per key, so an
 incomplete result is not mistaken for a clean one.
@@ -167,5 +141,5 @@ incomplete result is not mistaken for a clean one.
 
 `SbomEnricher` keeps the input document as is (spec version, metadata, components, dependencies) and sets its
 `vulnerabilities` array. Each vulnerability has the CVE id, source, references, ratings, CWEs, description, advisories,
-analysis (Red Hat only), the affected components with their fixed version, and properties for the exploit data and the
+the affected components with their fixed version, and properties for the exploit data and the
 detection method. The output is CycloneDX JSON only.

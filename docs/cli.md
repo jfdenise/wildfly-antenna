@@ -7,7 +7,7 @@ How to run `wildfly-antenna`. What it reports, and from which source, is in [spe
 Requires Java 17 or later and Maven.
 
 ```bash
-mvn -q install
+mvn install
 ```
 
 This builds one executable jar:
@@ -51,17 +51,16 @@ as a Maven component. No SBOM is written, only the findings table is printed. `-
 |---|---|---|
 | `--manifest GA[V]` | | Scan the streams of a channel manifest, for example `org.wildfly.channels:wildfly:42.0.1.Final`. Without version, the latest final one. Repeatable or comma separated. Replaces the SBOM argument. |
 | `-o`, `--output FILE` | see [Output](#output) | Where to write the enriched SBOM. Not with `--manifest`. |
-| `--cpe CPE` | from the SBOM | Product CPE of the Red Hat build, see [jboss-eap.md](jboss-eap.md#3-the-product-cpe). |
-| `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. Applied to WildFly only. |
+| `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. |
 | `--no-suppressions` | | Do not apply suppression rules. |
 | `--kev` | off | Add whether each CVE is in the CISA Known Exploited Vulnerabilities catalog. |
 | `--epss` | off | Add the FIRST EPSS probability of exploitation of each CVE. |
-| `--nvd-fallback` | off | Query NVD for upstream components OSV found nothing for. |
+| `--nvd-fallback` | off | Query NVD for components OSV found nothing for. |
 | `--cpe-mappings FILE\|URL` | bundled mapping | Maven artifact to CPE mapping used by `--nvd-fallback`. |
 | `--cache-dir DIR` | `~/.wildfly-antenna-cache` | Directory of the response cache. |
 | `--no-cache` | | Do not read or write the cache. |
-| `--cache-max-age HOURS` | `24` | How long a cached OSV or Red Hat answer is used before it is asked again. The advisory and VEX documents are kept 7 times longer. |
-| `--workers N` | `20` | Number of parallel lookups. Red Hat may answer HTTP 403 when it gets too many requests: the scanner retries, and warns if some lookups stay refused. Use fewer workers then. |
+| `--cache-max-age HOURS` | `24` | How long a cached OSV answer is used before it is asked again. The advisory documents are kept 7 times longer. |
+| `--workers N` | `20` | Number of parallel lookups. A service may answer HTTP 403 or 429 when it gets too many requests: the scanner retries, and warns if some lookups stay refused. Use fewer workers then. |
 | `--timeout SECONDS` | `30` | Timeout of each HTTP request. |
 | `--width N` | `120` | Width of the findings table. Longer cells are truncated. |
 | `-v`, `--verbose` | | Print the progress of the scan. |
@@ -92,12 +91,6 @@ Scan a WildFly SBOM. The WildFly suppression rules are fetched and applied:
 
 ```bash
 wildfly-antenna sbom.cdx.json
-```
-
-Scan a JBoss EAP SBOM, see [jboss-eap.md](jboss-eap.md):
-
-```bash
-wildfly-antenna eap-sbom.cdx.json
 ```
 
 Scan an installation, and a bootable JAR:
@@ -169,12 +162,12 @@ The default file is written next to the input, named after it:
 | `server-bootable.jar` | `server-bootable.enriched.cdx.json` |
 | `/opt/wildfly` | `sbom.enriched.cdx.json`, in the current directory. Nothing is written inside the installation. |
 
-The file is CycloneDX JSON. Its content is described in the [specification](specification.md#7-output).
+The file is CycloneDX JSON. Its content is described in the [specification](specification.md#5-output).
 
 ### Findings table
 
 ```
-COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
+COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN
 ```
 
 - `SHADED IN` appears when a vulnerable component is nested in another one, as the libraries a client jar bundles
@@ -183,7 +176,6 @@ COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
   the top level library does not update the copy.
 - `EPSS` appears with `--epss` and `KEV` with `--kev`, when data was found. `EPSS` is the probability of
   exploitation, as a percentage.
-- `ANALYSIS` appears when the SBOM has Red Hat built components, see [jboss-eap.md](jboss-eap.md#5-what-is-reported).
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains
   that these were matched by CPE and not by exact package and version.
 
@@ -197,8 +189,7 @@ Total 5 packages affected by 7 known vulnerabilities (0 Critical, 1 High, 6 Medi
 ```
 
 On a terminal the output is colored: the header is bold, and the severity is red (critical in bold, high), yellow
-(medium) or cyan (low). The `ANALYSIS` is green when `resolved` or `not_affected` and yellow when `in_triage`, `KEV`
-is bold red, and the component a copy is shaded in is magenta. The counts of the summary take the color of their
+(medium) or cyan (low). `KEV` is bold red, and the component a copy is shaded in is magenta. The counts of the summary take the color of their
 severity. There is no color when the output is redirected to a file or a pipe, or when `NO_COLOR` is set.
 
 ### Exit codes
@@ -212,8 +203,8 @@ severity. There is no color when the output is redirected to a file or a pipe, o
 
 Answers are kept in `~/.wildfly-antenna-cache`, one file per answer.
 
-- OSV and Red Hat answers expire after 24 hours (`--cache-max-age`), so a vulnerability published after a first scan is
-  seen by the scan of the next day. The advisory and VEX documents, which rarely change, are kept 7 times longer.
+- OSV answers expire after 24 hours (`--cache-max-age`), so a vulnerability published after a first scan is
+  seen by the scan of the next day. The advisory documents, which rarely change, are kept 7 times longer.
 - When a service cannot be reached, the expired copy is used with a warning, rather than reporting nothing.
 - KEV, EPSS and NVD answers are kept 24 hours (when requested).
 - The suppression rules are fetched at every scan. The last copy is used if the URL is not reachable.
@@ -234,6 +225,5 @@ The first scan of a distribution makes many requests. Later scans are served fro
 |---|---|
 | "No META-INF/sbom/sbom.cdx.json or ... found" for a JAR | The JAR has no SBOM at that place. Only these two entries are read. |
 | A new CVE is not reported | The OSV answer is cached for 24 hours. Run with `--no-cache` or a smaller `--cache-max-age`. |
-| Suppressions are not applied | At least one component is a Red Hat build, so the SBOM is treated as EAP, see [jboss-eap.md](jboss-eap.md#6-suppressions). |
 | Warnings about an unreachable service | The scan continues with the cached copy, or without that source. Use `-v` to see which. |
 | The scan with `--nvd-fallback` seems stuck | NVD is rate limited. Set `NVD_API_KEY`, or wait. |

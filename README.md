@@ -1,16 +1,51 @@
 # wildfly-antenna
 
-Scans WildFly and JBoss EAP for known vulnerabilities, and prints them as a table, with a summary by severity. It scans
-what a server **is** (an actual packaged server) and what a server **could be** (a channel manifest). For a packaged
-server it also writes its CycloneDX SBOM, enriched with the vulnerabilities found.
+**A vulnerability scanner tailored for WildFly.**
+
+`wildfly-antenna` understands how a WildFly server is built and what it contains, and reports the vulnerabilities
+that matter for it:
+
+- **Scans a provisioned server**, from the CycloneDX SBOM that WildFly generates during provisioning.
+- **Applies the triage decisions** of the WildFly team.
+- **Scans before the server exists**, from a WildFly channel manifest.
+- **Reports what is needed to act**: severity, fixing version and, optionally, exploit data.
+- **Enriches the SBOM** of the server with the vulnerabilities found.
+
+> **Note:** `wildfly-antenna` is going to be integrated in the WildFly Maven Plugin, so that a server can be scanned
+> when it is provisioned. This repository provides the scanner, and a command line to use it today.
+
+## Getting started
+
+Requires Java 17 or later and Maven.
+
+1. **Build.**
+
+   ```bash
+   mvn install
+   ```
+
+   This creates the executable `cli/target/wildfly-antenna.jar`.
+
+2. **Scan a WildFly installation.** Give it the directory of the server. It reads the `sbom.cdx.json` at the root of
+   the installation, so the server must have been provisioned with its SBOM.
+
+   ```bash
+   java -jar cli/target/wildfly-antenna.jar /opt/wildfly
+   ```
+
+   The findings are printed as a table, with a summary by severity. The enriched SBOM is written in the current
+   directory, as `sbom.enriched.cdx.json`. Nothing is written inside the installation.
+
+To scan the artifacts a channel manifest manages instead, see [A potential server](#it-knows-how-wildfly-is-packaged)
+below, or the [command line](docs/cli.md).
 
 ## It knows how WildFly is packaged
 
-`wildfly-antenna` is not a generic SBOM scanner. It understands how WildFly and JBoss EAP are delivered, so it finds
-the SBOM where WildFly puts it, it sees the libraries a generic scanner overlooks, and it can scan the versions a
-channel manifest manages before any server is built.
+`wildfly-antenna` understands how WildFly is delivered, so it finds
+the SBOM where WildFly puts it, it knows the shaded JARs that WildFly provisions, it applies the triage decisions of
+the WildFly team, and it can scan the versions a channel manifest manages before any server is built.
 
-**An actual packaged server.** Give it the server as you have it; it locates the SBOM itself. The findings are printed
+**An actual provisioned server.** Give it the server as you have it; it locates the SBOM itself. The findings are printed
 as a table, and the CycloneDX SBOM of the server is also written, enriched with them.
 
 | Input | What it does |
@@ -33,10 +68,15 @@ there is no server.
 A manifest tells which versions are vulnerable, so you can act before building a server. It cannot tell what a given
 server contains: whether an artifact is provisioned, or shaded in another one, is known only of an actual server.
 
-**Upstream and downstream.** WildFly (community) and JBoss EAP (Red Hat built) are told apart per component. Upstream
-components are matched through OSV.dev, Red Hat built ones through Red Hat CSAF VEX data, and the WildFly triage
-suppressions apply to WildFly only. The product CPE of an EAP or EAP XP SBOM is taken from the SBOM itself. See
-[JBoss EAP](docs/jboss-eap.md). A channel manifest has no product CPE: it is scanned as upstream.
+**Where the findings come from.** Components are matched through OSV.dev, on the exact package and version. A channel
+manifest is scanned the same way.
+
+**WildFly triage suppressions.** A generic scanner reports every vulnerability a database lists for a library, including
+the ones that do not apply to how WildFly uses it, and has no way to know the decisions of the WildFly team. The team
+triages the findings and records the CVEs that do not apply in a shared `suppressions.yaml`. `wildfly-antenna` fetches
+these rules and applies them natively: a suppressed finding is removed from the table and from the SBOM, and a rule
+stops applying when its `until` date has passed. Use `--suppressions FILE|URL` for your own rules, or `--no-suppressions`
+to see everything. See the [specification](docs/specification.md#24-suppression-policy).
 
 **Shaded and nested artifacts.** A WildFly server ships the same library several times: as a module, and shaded or
 bundled in other artifacts. For example:
@@ -50,14 +90,6 @@ in, see [Shaded components](#shaded-components) below.
 
 Matching is on exact package and version. CISA KEV and FIRST EPSS can optionally add exploit data (`--kev`, `--epss`),
 and an optional NVD fallback covers what OSV does not know. On a terminal the findings are colored by severity.
-
-```bash
-mvn -q install
-# an actual packaged server
-java -jar cli/target/wildfly-antenna.jar bootable-server.jar
-# a potential server: the artifacts a channel manifest manages
-java -jar cli/target/wildfly-antenna.jar --manifest org.wildfly.channels:wildfly
-```
 
 ## Shaded components
 
@@ -81,15 +113,15 @@ that embeds it. The `SHADED IN` column appears only when a vulnerable component 
 
 ## Data caching
 
-A first scan of a distribution makes thousands of requests (OSV.dev, Red Hat, and optionally KEV, EPSS and NVD). The
+A first scan of a distribution makes thousands of requests (OSV.dev, and optionally KEV, EPSS and NVD). The
 answers are cached on disk so that the next scans are served locally, in about a second, and so that a service being
 down does not stop a scan.
 
 - **Where.** One JSON file per answer, in `~/.wildfly-antenna-cache`, in one directory per kind of answer. Change the
   location with `--cache-dir`, and disable the cache with `--no-cache` (nothing is read or written).
 - **Expiry.** An answer is used while it is younger than `--cache-max-age` (24 hours by default), measured from the
-  time it was stored. An older answer is requested again. The documents that rarely change, the OSV advisories and the
-  Red Hat VEX documents, are kept 7 times longer.
+  time it was stored. An older answer is requested again. The documents that rarely change, the OSV advisories, are
+  kept 7 times longer.
 - **Empty answers.** An answer that is empty (a package without known vulnerability) expires like any other, so a
   vulnerability published later is found by a later scan.
 - **When a service is unreachable**, the expired copy is used and a warning says so (`using the last copy`), rather than
@@ -100,16 +132,13 @@ down does not stop a scan.
   |---|---|---|
   | `osv` | OSV advisory ids of a package version | `--cache-max-age` (24 hours) |
   | `osv_vuln` | OSV advisory documents | 7 times `--cache-max-age` |
-  | `rh_pkg` | Red Hat CVEs of a package | `--cache-max-age` (24 hours) |
-  | `csaf_vex` | Red Hat VEX documents | 7 times `--cache-max-age` |
   | `kev`, `epss`, `nvd` | Exploit data and NVD answers, when requested | 24 hours |
   | `suppressions` | WildFly triage rules, refetched at every scan | last copy used as a fallback |
 
 A scan can therefore miss a vulnerability published within the last 24 hours, if the package was scanned in between.
 Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability published after your last scan. See
-[Cache](docs/cli.md#cache) for the details and the [specification](docs/specification.md#6-cache) for the rules.
+[Cache](docs/cli.md#cache) for the details and the [specification](docs/specification.md#4-cache) for the rules.
 
 - [Command line](docs/cli.md)
-- [Specification](docs/specification.md): sources and strategy for WildFly and the community libraries
-- [JBoss EAP](docs/jboss-eap.md): Red Hat built components, the product CPE, Red Hat security data
+- [Specification](docs/specification.md): sources and strategy
 - [Architecture](docs/architecture.md)
