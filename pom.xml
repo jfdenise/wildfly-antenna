@@ -39,10 +39,14 @@
         <version.org.assertj>3.27.7</version.org.assertj>
         <version.org.cyclonedx>13.5.0</version.org.cyclonedx>
         <version.org.junit.jupiter>6.1.3</version.org.junit.jupiter>
+        <version.org.slf4j>2.0.17</version.org.slf4j>
+        <version.org.wildfly.channel>1.4.0.Final</version.org.wildfly.channel>
+        <version.org.wildfly.glow>2.3.0.Final</version.org.wildfly.glow>
     </properties>
 
     <modules>
         <module>core</module>
+        <module>manifest</module>
         <module>cli</module>
     </modules>
 
@@ -67,6 +71,21 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>wildfly-cve-scanner-core</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>wildfly-cve-scanner-manifest</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.wildfly.glow</groupId>
+                <artifactId>wildfly-glow-maven-resolver</artifactId>
+                <version>${version.org.wildfly.glow}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.wildfly.channel</groupId>
+                <artifactId>channel-core</artifactId>
+                <version>${version.org.wildfly.channel}</version>
             </dependency>
             <dependency>
                 <groupId>dev.cyberstamp.maven.assembly.sbom</groupId>

@@ -10,6 +10,7 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Callable;
 
 import org.wildfly.cve.scanner.ScanLog;
@@ -17,6 +18,8 @@ import org.wildfly.cve.scanner.engine.CveScanner;
 import org.wildfly.cve.scanner.engine.ScanOptions;
 import org.wildfly.cve.scanner.engine.ScanResult;
 import org.wildfly.cve.scanner.report.FindingsTable;
+import org.wildfly.cve.scanner.manifest.ManifestResolver;
+import org.wildfly.cve.scanner.manifest.ManifestScanner;
 import org.wildfly.cve.scanner.sbom.SbomLocator;
 import org.wildfly.cve.scanner.suppression.SuppressionsSource;
 import picocli.CommandLine;
@@ -32,11 +35,19 @@ import picocli.CommandLine.Parameters;
                 + "against Red Hat CSAF VEX data and OSV.dev, and writes the SBOM enriched with the vulnerabilities found.")
 public final class Main implements Callable<Integer> {
 
-    @Parameters(index = "0", paramLabel = "SBOM|DIR|JAR",
+    @Parameters(index = "0", arity = "0..1", paramLabel = "SBOM|DIR|JAR",
             description = "The CycloneDX JSON SBOM to scan, gzip compressed or not, an installation directory "
                     + "containing sbom.cdx.json or sbom.cdx.json.gz, or a bootable JAR containing "
-                    + "META-INF/sbom/sbom.cdx.json or sbom.cdx.json.gz.")
+                    + "META-INF/sbom/sbom.cdx.json or sbom.cdx.json.gz. Not used with --manifest.")
     private Path input;
+
+    @Option(names = "--manifest", split = ",", paramLabel = "GAV",
+            description = "Scans the streams of a WildFly channel manifest, resolved from Maven, e.g. "
+                    + "org.wildfly.channels:wildfly:42.0.1.Final, instead of an SBOM. Without version "
+                    + "(org.wildfly.channels:wildfly), the latest final version is scanned. The manifests it requires are "
+                    + "scanned too. Can be repeated or comma separated. No SBOM is written, only the findings table "
+                    + "is displayed.")
+    private List<String> manifests;
 
     @Option(names = { "-o", "--output" }, paramLabel = "FILE",
             description = "The enriched SBOM to write (default: <name>.enriched.cdx.json next to the SBOM file or "
@@ -104,6 +115,30 @@ public final class Main implements Callable<Integer> {
 
     @Override
     public Integer call() throws IOException {
+        final boolean scanManifests = manifests != null && !manifests.isEmpty();
+        if (scanManifests == (input != null)) {
+            System.err.println("Error: specify either an SBOM, an installation or a bootable JAR to scan, or --manifest");
+            return 1;
+        }
+        if (scanManifests && output != null) {
+            System.err.println("Error: --output cannot be used with --manifest, no SBOM is written");
+            return 1;
+        }
+        final ScanOptions options = scanOptions();
+        if (scanManifests) {
+            final ScanResult result;
+            try {
+                result = new ManifestScanner(CveScanner.create(options), ManifestResolver.maven(), options.log())
+                        .scan(manifests);
+            } catch (IllegalArgumentException e) {
+                System.err.println("Error: " + e.getMessage());
+                return 1;
+            }
+            System.err.println("Scanned " + result.totalComponents() + " streams: " + result.vulnerabilities().size()
+                    + " vulnerabilities affecting " + result.affectedComponents().size() + " streams");
+            FindingsTable.lines(result, width).forEach(System.out::println);
+            return 0;
+        }
         final Path target;
         try {
             target = output != null ? output : defaultOutput(input);
@@ -111,19 +146,6 @@ public final class Main implements Callable<Integer> {
             System.err.println("Error: " + e.getMessage());
             return 1;
         }
-        final ScanOptions options = ScanOptions.builder()
-                .cacheDirectory(noCache ? null : cacheDir)
-                .workers(workers)
-                .timeout(Duration.ofSeconds(timeoutSeconds))
-                .cpeOverride(cpe)
-                .suppressions(noSuppressions ? null : suppressions)
-                .kev(kev)
-                .epss(epss)
-                .nvdFallback(nvdFallback)
-                .cpeMappings(cpeMappings)
-                .nvdApiKey(System.getenv("NVD_API_KEY"))
-                .log(new ConsoleLog(System.err, verbose))
-                .build();
         final ScanResult result;
         try {
             result = CveScanner.create(options).scan(input, target);
@@ -136,6 +158,22 @@ public final class Main implements Callable<Integer> {
         System.err.println("Enriched SBOM written to " + target);
         FindingsTable.lines(result, width).forEach(System.out::println);
         return 0;
+    }
+
+    private ScanOptions scanOptions() {
+        return ScanOptions.builder()
+                .cacheDirectory(noCache ? null : cacheDir)
+                .workers(workers)
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                .cpeOverride(cpe)
+                .suppressions(noSuppressions ? null : suppressions)
+                .kev(kev)
+                .epss(epss)
+                .nvdFallback(nvdFallback)
+                .cpeMappings(cpeMappings)
+                .nvdApiKey(System.getenv("NVD_API_KEY"))
+                .log(new ConsoleLog(System.err, verbose))
+                .build();
     }
 
     static Path defaultOutput(final Path input) {

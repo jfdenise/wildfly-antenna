@@ -26,6 +26,7 @@ alias wildfly-cve-scanner='java -jar cli/target/wildfly-cve-scanner-cli-1.0.0.Fi
 
 ```
 wildfly-cve-scanner [OPTIONS] <SBOM | DIR | JAR>
+wildfly-cve-scanner [OPTIONS] --manifest <GA[V]>[,<GA[V]>...]
 ```
 
 The input is one of:
@@ -39,11 +40,17 @@ The input is one of:
 
 The scan prints a findings table and writes the enriched SBOM.
 
+With `--manifest`, the input is instead one or more WildFly channel manifests, given by their Maven coordinates
+`groupId:artifactId:version`, or `groupId:artifactId` for the latest final version (no Alpha, Beta, CR or SNAPSHOT). They are resolved with the Maven settings of the user (else Maven Central and the Red Hat,
+JBoss and Spring repositories), the manifests they require are scanned too, and every stream with a fixed version is scanned
+as a Maven component. No SBOM is written, only the findings table is printed. `--output` cannot be used with it.
+
 ## Options
 
 | Option | Default | Description |
 |---|---|---|
-| `-o`, `--output FILE` | see [Output](#output) | Where to write the enriched SBOM. |
+| `--manifest GA[V]` | | Scan the streams of a channel manifest, for example `org.wildfly.channels:wildfly:42.0.1.Final`. Without version, the latest final one. Repeatable or comma separated. Replaces the SBOM argument. |
+| `-o`, `--output FILE` | see [Output](#output) | Where to write the enriched SBOM. Not with `--manifest`. |
 | `--cpe CPE` | from the SBOM | Product CPE of the Red Hat build, for example `cpe:/a:redhat:jboss_enterprise_application_platform:8.1`. |
 | `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. Applied to WildFly only. |
 | `--no-suppressions` | | Do not apply suppression rules. |
@@ -67,6 +74,18 @@ Environment variable:
 | `NVD_API_KEY` | NVD API key. Used by `--nvd-fallback` only. Reduces the delay between NVD requests from 6.5 s to 0.7 s. It cannot be passed as an option. |
 
 ## Examples
+
+Scan a WildFly channel manifest (and the `wildfly-ee` manifest it requires), nothing is written:
+
+```bash
+wildfly-cve-scanner --manifest org.wildfly.channels:wildfly:42.0.1.Final
+```
+
+Scan the latest final version of the manifest, and of the manifests it requires if they are given without version:
+
+```bash
+wildfly-cve-scanner --manifest org.wildfly.channels:wildfly
+```
 
 Scan a WildFly SBOM. The WildFly suppression rules are fetched and applied:
 

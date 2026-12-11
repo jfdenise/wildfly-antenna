@@ -24,11 +24,12 @@ Every other choice (what is queried, what is suppressed, how confident a finding
 
 ```
 wildfly-cve-scanner (parent, org.wildfly.tools)
-├── core   the library: everything below
-└── cli    picocli command line, shaded into one executable jar
+├── core      the library: everything below
+├── manifest  scans WildFly channel manifests (needs Maven, see below)
+└── cli       picocli command line, shaded into one executable jar
 ```
 
-`core` has no command line dependency. The CLI and the Maven plugin (the `securityScan` option of its `provision`,
+`core` has no command line dependency and no Maven resolution dependency. The CLI and the Maven plugin (the `securityScan` option of its `provision`,
 `package` and `image` goals, see [cli.md](cli.md) for the CLI) are
 thin front ends over `CveScanner.create(ScanOptions).scan(input, output)`.
 
@@ -47,6 +48,20 @@ thin front ends over `CveScanner.create(ScanOptions).scan(input, output)`.
 | `cyclonedx` | Writes the result into the CycloneDX document (`SbomEnricher`, `VulnerabilityMapper`). |
 | `report` | The findings table printed by the CLI. |
 | `cache`, `http` | Disk cache of answers, and the HTTP client (abstracted so the whole scanner is tested offline). |
+
+### Module `manifest` (`org.wildfly.cve.scanner.manifest`)
+
+Scans the streams of WildFly channel manifests instead of an SBOM. It is a module of its own because it depends on
+Maven resolution (`wildfly-glow-maven-resolver`, `channel-core`), which `core` must not.
+
+| Class | Responsibility |
+|---|---|
+| `ManifestResolver` | Parses `groupId:artifactId[:version]`, a missing version being resolved to the latest final one (`getLatestFinalVersion` over `[0,)`: no Alpha, Beta, CR or SNAPSHOT), resolves the manifest artifact (classifier `manifest`, extension `yaml`) with the WildFly Glow Maven resolver (user Maven settings, else Central, Red Hat GA, JBoss and Spring repositories; local repository as cache), then the manifests it `requires`, each loaded once. |
+| `ManifestSbom` | Turns the streams into an in-memory `ScannedSbom`: one `pkg:maven` component per stream with a fixed version. A stream with a version pattern is skipped, a stream already provided by another manifest is not repeated. No CPE, so every component is upstream. |
+| `ManifestScanner` | Resolves, builds the SBOM and calls `CveScanner.scan(ScannedSbom)`. |
+
+Nothing is written: no SBOM, only the `ScanResult` rendered as the findings table. A manifest lists the versions of the
+artifacts WildFly uses, so the scan is upstream only (OSV.dev, and the WildFly suppressions).
 
 ## Scan pipeline
 
