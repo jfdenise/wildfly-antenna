@@ -8,13 +8,16 @@ package org.wildfly.cve.scanner.redhat;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.cache.CacheBucket;
+import org.wildfly.cve.scanner.cache.CachedFetch;
 import org.wildfly.cve.scanner.cache.ResponseCache;
 import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.util.Json;
@@ -29,10 +32,24 @@ public final class RedHatSecurityClient {
 
     private final JsonHttpClient http;
     private final ResponseCache cache;
+    private final ScanLog log;
+    private final Duration packageMaxAge;
+    private final Duration documentMaxAge;
 
-    public RedHatSecurityClient(final JsonHttpClient http, final ResponseCache cache) {
+    /**
+     * @param http the client reaching the Red Hat security data
+     * @param cache the cache of the answers
+     * @param log the log
+     * @param packageMaxAge how long the CVEs of a package are used before Red Hat is asked again
+     * @param documentMaxAge how long a VEX document is used before it is downloaded again
+     */
+    public RedHatSecurityClient(final JsonHttpClient http, final ResponseCache cache, final ScanLog log,
+            final Duration packageMaxAge, final Duration documentMaxAge) {
         this.http = http;
         this.cache = cache;
+        this.log = log;
+        this.packageMaxAge = packageMaxAge;
+        this.documentMaxAge = documentMaxAge;
     }
 
     /**
@@ -43,22 +60,20 @@ public final class RedHatSecurityClient {
      * @throws org.wildfly.cve.scanner.LookupException if the request fails
      */
     public List<String> findCves(final String packageName) {
-        final Optional<JsonNode> cached = cache.get(CacheBucket.REDHAT_PACKAGE, packageName);
-        if (cached.isPresent()) {
-            return strings(cached.get());
-        }
+        return CachedFetch.get(cache, CacheBucket.REDHAT_PACKAGE, packageName, packageMaxAge, log,
+                () -> Optional.of(downloadCves(packageName))).map(RedHatSecurityClient::strings).orElse(List.of());
+    }
+
+    private JsonNode downloadCves(final String packageName) {
         final URI uri = URI.create(PACKAGE_SEARCH + URLEncoder.encode(packageName, StandardCharsets.UTF_8));
-        final List<String> cves = new ArrayList<>();
+        final var array = JsonNodeFactory.instance.arrayNode();
         http.get(uri).ifPresent(answer -> answer.forEach(item -> {
             final String cve = Json.text(item, "CVE");
             if (!cve.isEmpty()) {
-                cves.add(cve);
+                array.add(cve);
             }
         }));
-        final var array = JsonNodeFactory.instance.arrayNode();
-        cves.forEach(array::add);
-        cache.put(CacheBucket.REDHAT_PACKAGE, packageName, array);
-        return cves;
+        return array;
     }
 
     /**
@@ -69,9 +84,8 @@ public final class RedHatSecurityClient {
      * @throws org.wildfly.cve.scanner.LookupException if the request fails
      */
     public Optional<VexDocument> fetchVex(final String cve) {
-        final Optional<JsonNode> cached = cache.get(CacheBucket.CSAF_VEX, cve);
-        final Optional<JsonNode> document = cached.isPresent() ? cached : download(cve);
-        return document.map(node -> VexParser.parse(cve, node));
+        return CachedFetch.get(cache, CacheBucket.CSAF_VEX, cve, documentMaxAge, log, () -> download(cve))
+                .map(node -> VexParser.parse(cve, node));
     }
 
     private Optional<JsonNode> download(final String cve) {
@@ -80,9 +94,7 @@ public final class RedHatSecurityClient {
             return Optional.empty();
         }
         final URI uri = URI.create(VEX_FEED + parts[1] + "/" + cve.toLowerCase(java.util.Locale.ROOT) + ".json");
-        final Optional<JsonNode> document = http.get(uri);
-        document.ifPresent(node -> cache.put(CacheBucket.CSAF_VEX, cve, node));
-        return document;
+        return http.get(uri);
     }
 
     private static List<String> strings(final JsonNode array) {

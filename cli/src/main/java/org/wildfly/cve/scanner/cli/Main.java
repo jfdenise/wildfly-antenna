@@ -94,6 +94,11 @@ public final class Main implements Callable<Integer> {
     @Option(names = "--no-cache", description = "Do not cache the answers of the services.")
     private boolean noCache;
 
+    @Option(names = "--cache-max-age", paramLabel = "HOURS", defaultValue = "24",
+            description = "How long a cached answer is used before being downloaded again (default: ${DEFAULT-VALUE}). "
+                    + "The vulnerability and VEX documents are kept 7 times longer.")
+    private long cacheMaxAgeHours;
+
     @Option(names = "--workers", paramLabel = "N", defaultValue = "20",
             description = "Number of concurrent requests (default: ${DEFAULT-VALUE}).")
     private int workers;
@@ -122,6 +127,10 @@ public final class Main implements Callable<Integer> {
         }
         if (scanManifests && output != null) {
             System.err.println("Error: --output cannot be used with --manifest, no SBOM is written");
+            return 1;
+        }
+        if (cacheMaxAgeHours < 1) {
+            System.err.println("Error: --cache-max-age must be at least 1 hour");
             return 1;
         }
         final ScanOptions options = scanOptions();
@@ -168,6 +177,7 @@ public final class Main implements Callable<Integer> {
     private ScanOptions scanOptions() {
         return ScanOptions.builder()
                 .cacheDirectory(noCache ? null : cacheDir)
+                .cacheMaxAge(Duration.ofHours(cacheMaxAgeHours))
                 .workers(workers)
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .cpeOverride(cpe)

@@ -6,6 +6,7 @@
 package org.wildfly.cve.scanner.osv;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.wildfly.cve.scanner.LookupException;
 import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.cache.CacheBucket;
+import org.wildfly.cve.scanner.cache.CachedFetch;
 import org.wildfly.cve.scanner.cache.ResponseCache;
 import org.wildfly.cve.scanner.http.JsonHttpClient;
 
@@ -34,16 +36,29 @@ public final class OsvClient {
     private final JsonHttpClient http;
     private final ResponseCache cache;
     private final ScanLog log;
+    private final Duration queryMaxAge;
+    private final Duration documentMaxAge;
 
-    public OsvClient(final JsonHttpClient http, final ResponseCache cache, final ScanLog log) {
+    /**
+     * @param http the client reaching OSV.dev
+     * @param cache the cache of the answers
+     * @param log the log
+     * @param queryMaxAge how long the list of advisories of a package is used before OSV.dev is asked again
+     * @param documentMaxAge how long an advisory document is used before it is downloaded again
+     */
+    public OsvClient(final JsonHttpClient http, final ResponseCache cache, final ScanLog log,
+            final Duration queryMaxAge, final Duration documentMaxAge) {
         this.http = http;
         this.cache = cache;
         this.log = log;
+        this.queryMaxAge = queryMaxAge;
+        this.documentMaxAge = documentMaxAge;
     }
 
     /**
      * Looks up the vulnerability ids affecting each query. Queries are sent in batches, and the answers are cached per
-     * query. A batch that fails is logged and its queries are reported as having no vulnerability.
+     * query, and asked again once they are older than the maximum age. A batch that fails is logged: its queries use
+     * the last cached answer, or are reported as having no vulnerability when there is none.
      *
      * @param queries the queries
      * @return the OSV ids affecting each query, in the order of the {@code queries}
@@ -52,7 +67,7 @@ public final class OsvClient {
         final Map<OsvQuery, List<String>> results = new LinkedHashMap<>();
         final List<OsvQuery> missing = new ArrayList<>();
         for (OsvQuery query : queries) {
-            final Optional<JsonNode> cached = cache.get(CacheBucket.OSV_QUERY, query.cacheKey());
+            final Optional<JsonNode> cached = cache.getFresh(CacheBucket.OSV_QUERY, query.cacheKey(), queryMaxAge);
             if (cached.isPresent()) {
                 results.put(query, ids(cached.get()));
             } else {
@@ -85,7 +100,10 @@ public final class OsvClient {
             }
         } catch (LookupException e) {
             log.warn("OSV batch query failed: " + e.getMessage());
-            batch.forEach(q -> results.put(q, List.of()));
+            for (OsvQuery q : batch) {
+                // The last answer is better than none, even when it is old
+                results.put(q, cache.get(CacheBucket.OSV_QUERY, q.cacheKey()).map(OsvClient::ids).orElse(List.of()));
+            }
         }
     }
 
@@ -108,12 +126,7 @@ public final class OsvClient {
      * @throws LookupException if the request fails
      */
     public Optional<OsvVulnerability> fetchVulnerability(final String id) {
-        final Optional<JsonNode> cached = cache.get(CacheBucket.OSV_VULNERABILITY, id);
-        if (cached.isPresent()) {
-            return OsvVulnerability.parse(cached.get());
-        }
-        final Optional<JsonNode> fetched = http.get(URI.create(VULNERABILITY_URL + id));
-        fetched.ifPresent(node -> cache.put(CacheBucket.OSV_VULNERABILITY, id, node));
-        return fetched.flatMap(OsvVulnerability::parse);
+        return CachedFetch.get(cache, CacheBucket.OSV_VULNERABILITY, id, documentMaxAge, log,
+                () -> http.get(URI.create(VULNERABILITY_URL + id))).flatMap(OsvVulnerability::parse);
     }
 }

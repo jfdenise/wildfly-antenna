@@ -84,8 +84,8 @@ public final class CveScanner {
     public CveScanner(final ScanOptions options, final JsonHttpClient http, final ResponseCache cache) {
         this.options = options;
         this.log = options.log();
-        this.osv = new OsvClient(http, cache, log);
-        this.redHat = new RedHatSecurityClient(http, cache);
+        this.osv = new OsvClient(http, cache, log, options.cacheMaxAge(), options.documentMaxAge());
+        this.redHat = new RedHatSecurityClient(http, cache, log, options.cacheMaxAge(), options.documentMaxAge());
         this.lookups = new ParallelLookups(options.workers(), log, cache);
         this.suppressionsSource = new SuppressionsSource(http, cache, log);
         this.kev = new KevClient(http, cache, log);
@@ -290,7 +290,7 @@ public final class CveScanner {
         final Set<String> ids = new TreeSet<>();
         idsByQuery.values().forEach(ids::addAll);
         final Map<String, OsvVulnerability> details = lookups.run(ids, id -> osv.fetchVulnerability(id).orElse(null),
-                "OSV vulnerability", CacheBucket.OSV_VULNERABILITY);
+                "OSV vulnerability", CacheBucket.OSV_VULNERABILITY, options.documentMaxAge());
 
         final List<ComponentScan> scans = new ArrayList<>();
         for (SbomComponent component : components) {
@@ -330,11 +330,11 @@ public final class CveScanner {
         }
 
         final Map<String, List<String>> cvesByPackage = withoutEmpty(
-                lookups.run(packages, redHat::findCves, "Red Hat package", CacheBucket.REDHAT_PACKAGE));
+                lookups.run(packages, redHat::findCves, "Red Hat package", CacheBucket.REDHAT_PACKAGE, options.cacheMaxAge()));
         cvesByPackage.values().forEach(candidates::addAll);
 
         final Map<String, VexDocument> vexByCve = lookups.run(candidates, cve -> redHat.fetchVex(cve).orElse(null),
-                "Red Hat VEX document", CacheBucket.CSAF_VEX);
+                "Red Hat VEX document", CacheBucket.CSAF_VEX, options.documentMaxAge());
         return new RedHatFindings(cvesByPackage, vexByCve);
     }
 

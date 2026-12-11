@@ -24,10 +24,20 @@ public final class ScanOptions {
     public static final Path DEFAULT_CACHE_DIRECTORY = Paths.get(System.getProperty("user.home"),
             DEFAULT_CACHE_DIRECTORY_NAME);
 
+    /** How long the answers of OSV.dev and Red Hat are used before they are asked again, by default. */
+    public static final Duration DEFAULT_CACHE_MAX_AGE = Duration.ofHours(24);
+
+    /**
+     * The documents (an OSV advisory, a Red Hat VEX document) are kept this many times longer than the lists of
+     * advisories: a document only matters when a list still names it, and it changes less often.
+     */
+    public static final int DOCUMENT_MAX_AGE_FACTOR = 7;
+
     private static final int DEFAULT_WORKERS = 20;
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
     private final Path cacheDirectory;
+    private final Duration cacheMaxAge;
     private final int workers;
     private final Duration timeout;
     private final String cpeOverride;
@@ -41,6 +51,7 @@ public final class ScanOptions {
 
     private ScanOptions(final Builder builder) {
         this.cacheDirectory = builder.cacheDirectory;
+        this.cacheMaxAge = builder.cacheMaxAge;
         this.workers = builder.workers;
         this.timeout = builder.timeout;
         this.cpeOverride = builder.cpeOverride;
@@ -62,6 +73,21 @@ public final class ScanOptions {
      */
     public Path cacheDirectory() {
         return cacheDirectory;
+    }
+
+    /**
+     * @return how long a cached list of advisories (OSV.dev packages, Red Hat packages) is used before it is asked
+     *         again
+     */
+    public Duration cacheMaxAge() {
+        return cacheMaxAge;
+    }
+
+    /**
+     * @return how long a cached document (an OSV advisory, a Red Hat VEX document) is used before it is downloaded again
+     */
+    public Duration documentMaxAge() {
+        return cacheMaxAge.multipliedBy(DOCUMENT_MAX_AGE_FACTOR);
     }
 
     /**
@@ -141,6 +167,7 @@ public final class ScanOptions {
 
     public static final class Builder {
         private Path cacheDirectory;
+        private Duration cacheMaxAge = DEFAULT_CACHE_MAX_AGE;
         private int workers = DEFAULT_WORKERS;
         private Duration timeout = DEFAULT_TIMEOUT;
         private String cpeOverride;
@@ -162,6 +189,19 @@ public final class ScanOptions {
          */
         public Builder cacheDirectory(final Path cacheDirectory) {
             this.cacheDirectory = cacheDirectory;
+            return this;
+        }
+
+        /**
+         * @param cacheMaxAge how long a cached answer of OSV.dev or Red Hat is used before it is asked again, 24 hours
+         *        by default. When the service cannot be reached the older answer is used, with a warning.
+         * @return this builder
+         */
+        public Builder cacheMaxAge(final Duration cacheMaxAge) {
+            if (cacheMaxAge.isNegative() || cacheMaxAge.isZero()) {
+                throw new IllegalArgumentException("The cache max age must be positive");
+            }
+            this.cacheMaxAge = cacheMaxAge;
             return this;
         }
 

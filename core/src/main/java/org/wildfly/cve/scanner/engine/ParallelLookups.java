@@ -5,6 +5,7 @@
 
 package org.wildfly.cve.scanner.engine;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -52,19 +53,20 @@ final class ParallelLookups {
      * @param lookup the lookup
      * @param description what is looked up, for the progress and the warnings, in the singular
      * @param bucket where the answers of the lookups are cached
+     * @param maxAge how long a cached answer is used before being downloaded again
      * @param <K> the key type
      * @param <V> the value type
      * @return the values of the successful lookups, in the iteration order of the keys
      */
     <K, V> Map<K, V> run(final Collection<K> keys, final Function<K, V> lookup, final String description,
-            final CacheBucket bucket) {
+            final CacheBucket bucket, final Duration maxAge) {
         final Map<K, V> results = new LinkedHashMap<>();
         if (keys.isEmpty()) {
             return results;
         }
         final Set<K> missing = new HashSet<>();
         for (K key : keys) {
-            if (!cache.contains(bucket, key.toString())) {
+            if (!cache.isFresh(bucket, key.toString(), maxAge)) {
                 missing.add(key);
             }
         }

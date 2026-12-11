@@ -286,8 +286,8 @@ its data was found.
 
 | Failure | Behaviour |
 |---|---|
-| OSV batch or details request fails | Logged, that lookup is skipped. |
-| Red Hat package search or VEX fails | Logged, that lookup is skipped. |
+| OSV batch or details request fails | Stale cache copy, else that lookup is skipped, with a warning. |
+| Red Hat package search or VEX fails | Stale cache copy, else that lookup is skipped, with a warning. |
 | Red Hat throttles the client (HTTP 403 or 429) | The request is retried up to 5 times, waiting for `Retry-After` or with an exponential backoff (1 s, 2 s, 4 s, 8 s). The lookups still refused are reported by **one** warning telling that the results are incomplete. The answers already obtained are cached, so running the scan again completes them. |
 | KEV, EPSS or NVD unreachable | Stale cache copy, else nothing, with a warning. |
 | Suppressions URL unreachable | Last cached copy, else none, with a warning. |
@@ -301,8 +301,10 @@ Under `--cache-dir` (default `~/.wildfly-antenna-cache`). `--no-cache` disables 
 
 | Bucket | Content | Expiry |
 |---|---|---|
-| `osv`, `osv_vuln` | OSV answers | none |
-| `rh_pkg`, `csaf_vex` | Red Hat answers | none |
+| `osv` | OSV advisory ids per package and version | `--cache-max-age` (24 hours), stale copy used on failure |
+| `osv_vuln` | OSV advisory documents | 7 times `--cache-max-age`, stale copy used on failure |
+| `rh_pkg` | Red Hat CVEs per package | `--cache-max-age` (24 hours), stale copy used on failure |
+| `csaf_vex` | Red Hat VEX documents | 7 times `--cache-max-age`, stale copy used on failure |
 | `kev`, `epss`, `nvd` | Exploit data, NVD answers | 24 hours, stale copy used on failure |
 | `suppressions` | Rules fetched from a URL | refetched each scan, last copy as fallback |
 
@@ -345,8 +347,9 @@ component present several times at the same place is one row. Cells are truncate
 
 ## 8. Known limitations
 
-- **The OSV and Red Hat caches never expire.** A vulnerability published after a first scan is not seen until the cache
-  is cleared (`--no-cache`, or delete the directory). KEV, EPSS and NVD expire after 24 hours.
+- **A new vulnerability can be missed for up to 24 hours.** The OSV and Red Hat answers are cached for `--cache-max-age`
+  (24 hours). Use `--no-cache` to see a vulnerability published after the last scan sooner. The advisory and VEX documents
+  are kept 7 times longer: an advisory edited in between is seen after that delay.
 - **The NVD fallback is slow without an API key.** At 6.5 s per request, a cold scan of 48 lookups takes about five
   minutes. The answers are cached for 24 hours.
 - **The CPE mapping is curated and incomplete.** An artifact absent from it is never queried in NVD. A bundled mapping

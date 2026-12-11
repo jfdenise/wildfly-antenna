@@ -45,6 +45,17 @@ public final class DiskResponseCache implements ResponseCache {
     }
 
     @Override
+    public boolean isFresh(final CacheBucket bucket, final String key, final Duration maxAge) {
+        try {
+            final Path file = file(bucket, key);
+            return Files.isRegularFile(file)
+                    && !Files.getLastModifiedTime(file).toInstant().isBefore(Instant.now().minus(maxAge));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @Override
     public Optional<JsonNode> get(final CacheBucket bucket, final String key) {
         final Path file = file(bucket, key);
         if (!Files.isRegularFile(file)) {

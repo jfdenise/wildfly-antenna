@@ -60,6 +60,7 @@ as a Maven component. No SBOM is written, only the findings table is printed. `-
 | `--cpe-mappings FILE\|URL` | bundled mapping | Maven artifact to CPE mapping used by `--nvd-fallback`. |
 | `--cache-dir DIR` | `~/.wildfly-antenna-cache` | Directory of the response cache. |
 | `--no-cache` | | Do not read or write the cache. |
+| `--cache-max-age HOURS` | `24` | How long a cached OSV or Red Hat answer is used before it is asked again. The advisory and VEX documents are kept 7 times longer. |
 | `--workers N` | `20` | Number of parallel lookups. Red Hat may answer HTTP 403 when it gets too many requests: the scanner retries, and warns if some lookups stay refused. Use fewer workers then. |
 | `--timeout SECONDS` | `30` | Timeout of each HTTP request. |
 | `--width N` | `120` | Width of the findings table. Longer cells are truncated. |
@@ -214,8 +215,9 @@ severity. There is no color when the output is redirected to a file or a pipe, o
 
 Answers are kept in `~/.wildfly-antenna-cache`, one file per answer.
 
-- OSV and Red Hat answers **never expire**. A vulnerability published after a first scan is not seen until you pass
-  `--no-cache` or delete the directory.
+- OSV and Red Hat answers expire after 24 hours (`--cache-max-age`), so a vulnerability published after a first scan is
+  seen by the scan of the next day. The advisory and VEX documents, which rarely change, are kept 7 times longer.
+- When a service cannot be reached, the expired copy is used with a warning, rather than reporting nothing.
 - KEV, EPSS and NVD answers are kept 24 hours (when requested).
 - The suppression rules are fetched at every scan. The last copy is used if the URL is not reachable.
 
@@ -234,7 +236,7 @@ The first scan of a distribution makes many requests. Later scans are served fro
 | Symptom | Cause and action |
 |---|---|
 | "No META-INF/sbom/sbom.cdx.json or ... found" for a JAR | The JAR has no SBOM at that place. Only these two entries are read. |
-| A new CVE is not reported | The OSV answer is cached. Run with `--no-cache`. |
+| A new CVE is not reported | The OSV answer is cached for 24 hours. Run with `--no-cache` or a smaller `--cache-max-age`. |
 | Suppressions are not applied | At least one component is a Red Hat build, so the SBOM is treated as EAP. This is intended. |
 | Warnings about an unreachable service | The scan continues with the cached copy, or without that source. Use `-v` to see which. |
 | The scan with `--nvd-fallback` seems stuck | NVD is rate limited. Set `NVD_API_KEY`, or wait. |

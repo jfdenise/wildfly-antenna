@@ -129,7 +129,7 @@ add or remove a finding.
 
 **Failure of an enrichment source never fails the scan.** An unreachable suppressions URL, KEV, EPSS or NVD degrades to
 the last cached copy, or to nothing, with a warning. The detection sources behave the same way per request (a failed
-OSV batch or a failed lookup is logged and skipped). A missing or invalid local file given explicitly by the user is the
+OSV batch or a failed lookup uses the stale copy, else is logged and skipped). A missing or invalid local file given explicitly by the user is the
 exception, it is an error.
 
 **Everything is testable offline.** All network access goes through `JsonHttpClient` and `ResponseCache`. The tests use
@@ -142,17 +142,19 @@ a fake client with canned answers.
 
 | Bucket | Content | Expiry |
 |---|---|---|
-| `osv` | OSV query result per package and version | none |
-| `osv_vuln` | OSV vulnerability document | none |
-| `rh_pkg` | Red Hat CVEs per package name | none |
-| `csaf_vex` | Red Hat VEX document per CVE | none |
+| `osv` | OSV query result per package and version | 24 hours |
+| `osv_vuln` | OSV vulnerability document | 7 days |
+| `rh_pkg` | Red Hat CVEs per package name | 24 hours |
+| `csaf_vex` | Red Hat VEX document per CVE | 7 days |
 | `kev` | CISA KEV catalog, reduced | 24 hours |
 | `epss` | EPSS score per CVE (a CVE with no score is cached as empty) | 24 hours |
 | `nvd` | NVD answer per CPE name | 24 hours |
 | `suppressions` | Last suppressions document fetched from a URL | refreshed every scan |
 
-Entries with an expiry fall back to the stale copy when the service cannot be reached. Entries with no expiry are never
-refreshed: see the known limitations in the specification.
+The expiry of the first four buckets is `--cache-max-age` (24 hours), the documents being kept 7 times longer as they
+rarely change. An expired entry is downloaded again, and falls back to the stale copy, with a warning, when the service
+cannot be reached (`CachedFetch` for the single documents, `OsvClient` for the batches). An empty OSV answer expires like
+any other, so a package without advisory is asked again the next day.
 
 ## Concurrency
 

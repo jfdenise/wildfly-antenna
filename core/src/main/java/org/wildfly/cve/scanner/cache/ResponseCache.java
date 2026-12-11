@@ -52,6 +52,16 @@ public interface ResponseCache {
     /**
      * @param bucket the kind of response
      * @param key the key within the bucket
+     * @param maxAge how long ago the response may have been stored
+     * @return {@code true} if a response is cached and not older than {@code maxAge}, without reading it
+     */
+    default boolean isFresh(final CacheBucket bucket, final String key, final Duration maxAge) {
+        return getFresh(bucket, key, maxAge).isPresent();
+    }
+
+    /**
+     * @param bucket the kind of response
+     * @param key the key within the bucket
      * @return the cached response, empty if there is none
      */
     Optional<JsonNode> get(CacheBucket bucket, String key);

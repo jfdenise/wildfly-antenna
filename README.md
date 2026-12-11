@@ -60,6 +60,36 @@ Upgrading the top level library does not fix the shaded copy: both rows must be 
 that embeds it. The `SHADED IN` column appears only when a vulnerable component is nested. See the
 [findings table](docs/cli.md#findings-table) and the [specification](docs/specification.md#shaded-components).
 
+## Data caching
+
+A first scan of a distribution makes thousands of requests (OSV.dev, Red Hat, and optionally KEV, EPSS and NVD). The
+answers are cached on disk so that the next scans are served locally, in about a second, and so that a service being
+down does not stop a scan.
+
+- **Where.** One JSON file per answer, in `~/.wildfly-antenna-cache`, in one directory per kind of answer. Change the
+  location with `--cache-dir`, and disable the cache with `--no-cache` (nothing is read or written).
+- **Expiry.** An answer is used while it is younger than `--cache-max-age` (24 hours by default), measured from the
+  time it was stored. An older answer is requested again. The documents that rarely change, the OSV advisories and the
+  Red Hat VEX documents, are kept 7 times longer.
+- **Empty answers.** An answer that is empty (a package without known vulnerability) expires like any other, so a
+  vulnerability published later is found by a later scan.
+- **When a service is unreachable**, the expired copy is used and a warning says so (`using the last copy`), rather than
+  reporting no vulnerability. If nothing is cached for it, that lookup is skipped, with a warning.
+- **What is cached.**
+
+  | Directory | Content | Kept |
+  |---|---|---|
+  | `osv` | OSV advisory ids of a package version | `--cache-max-age` (24 hours) |
+  | `osv_vuln` | OSV advisory documents | 7 times `--cache-max-age` |
+  | `rh_pkg` | Red Hat CVEs of a package | `--cache-max-age` (24 hours) |
+  | `csaf_vex` | Red Hat VEX documents | 7 times `--cache-max-age` |
+  | `kev`, `epss`, `nvd` | Exploit data and NVD answers, when requested | 24 hours |
+  | `suppressions` | WildFly triage rules, refetched at every scan | last copy used as a fallback |
+
+A scan can therefore miss a vulnerability published within the last 24 hours, if the package was scanned in between.
+Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability published after your last scan. See
+[Cache](docs/cli.md#cache) for the details and the [specification](docs/specification.md#6-cache) for the rules.
+
 - [Command line](docs/cli.md)
 - [Specification](docs/specification.md): sources and strategy, upstream and downstream
 - [Architecture](docs/architecture.md)
