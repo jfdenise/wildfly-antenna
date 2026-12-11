@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how `wildfly-cve-scanner` is built: the modules, the scan pipeline, and the design decisions
+This document describes how `wildfly-antenna` is built: the modules, the scan pipeline, and the design decisions
 behind it. What the scanner reports and from which source is in [specification.md](specification.md). How to run it is
 in [cli.md](cli.md).
 
@@ -23,7 +23,7 @@ Every other choice (what is queried, what is suppressed, how confident a finding
 ## Modules
 
 ```
-wildfly-cve-scanner (parent, org.wildfly.tools)
+wildfly-antenna (parent, org.wildfly.tools)
 ├── core      the library: everything below
 ├── manifest  scans WildFly channel manifests (needs Maven, see below)
 └── cli       picocli command line, shaded into one executable jar

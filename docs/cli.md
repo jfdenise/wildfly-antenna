@@ -1,6 +1,6 @@
 # Command line
 
-How to run `wildfly-cve-scanner`. What it reports, and from which source, is in [specification.md](specification.md).
+How to run `wildfly-antenna`. What it reports, and from which source, is in [specification.md](specification.md).
 
 ## Build
 
@@ -16,17 +16,17 @@ This builds one executable jar:
 cli/target/wildfly-antenna.jar
 ```
 
-The examples below use `wildfly-cve-scanner` for `java -jar cli/target/wildfly-antenna.jar`:
+The examples below use `wildfly-antenna` for `java -jar cli/target/wildfly-antenna.jar`:
 
 ```bash
-alias wildfly-cve-scanner='java -jar cli/target/wildfly-antenna.jar'
+alias wildfly-antenna='java -jar cli/target/wildfly-antenna.jar'
 ```
 
 ## Usage
 
 ```
-wildfly-cve-scanner [OPTIONS] <SBOM | DIR | JAR>
-wildfly-cve-scanner [OPTIONS] --manifest <GA[V]>[,<GA[V]>...]
+wildfly-antenna [OPTIONS] <SBOM | DIR | JAR>
+wildfly-antenna [OPTIONS] --manifest <GA[V]>[,<GA[V]>...]
 ```
 
 The input is one of:
@@ -78,46 +78,46 @@ Environment variable:
 Scan a WildFly channel manifest (and the `wildfly-ee` manifest it requires), nothing is written:
 
 ```bash
-wildfly-cve-scanner --manifest org.wildfly.channels:wildfly:42.0.1.Final
+wildfly-antenna --manifest org.wildfly.channels:wildfly:42.0.1.Final
 ```
 
 Scan the latest final version of the manifest, and of the manifests it requires if they are given without version:
 
 ```bash
-wildfly-cve-scanner --manifest org.wildfly.channels:wildfly
+wildfly-antenna --manifest org.wildfly.channels:wildfly
 ```
 
 Scan a WildFly SBOM. The WildFly suppression rules are fetched and applied:
 
 ```bash
-wildfly-cve-scanner sbom.cdx.json
+wildfly-antenna sbom.cdx.json
 ```
 
 Scan a JBoss EAP SBOM. No suppression is applied, and Red Hat data settles the findings of the Red Hat built
 components:
 
 ```bash
-wildfly-cve-scanner eap-sbom.cdx.json
+wildfly-antenna eap-sbom.cdx.json
 ```
 
 Scan an installation, and a bootable JAR:
 
 ```bash
-wildfly-cve-scanner /opt/wildfly
-wildfly-cve-scanner server-bootable.jar
+wildfly-antenna /opt/wildfly
+wildfly-antenna server-bootable.jar
 ```
 
 Choose the output file:
 
 ```bash
-wildfly-cve-scanner sbom.cdx.json -o result/sbom.scanned.cdx.json
+wildfly-antenna sbom.cdx.json -o result/sbom.scanned.cdx.json
 ```
 
 Add the NVD fallback, with a key:
 
 ```bash
 export NVD_API_KEY=<your key>
-wildfly-cve-scanner server-bootable.jar --nvd-fallback
+wildfly-antenna server-bootable.jar --nvd-fallback
 ```
 
 Without a key the fallback still works, but see [Timings](#timings).
@@ -125,15 +125,15 @@ Without a key the fallback still works, but see [Timings](#timings).
 Use your own suppression rules, from a file or a URL, or none:
 
 ```bash
-wildfly-cve-scanner sbom.cdx.json --suppressions ./my-suppressions.yaml
-wildfly-cve-scanner sbom.cdx.json --suppressions https://example.org/suppressions.yaml
-wildfly-cve-scanner sbom.cdx.json --no-suppressions
+wildfly-antenna sbom.cdx.json --suppressions ./my-suppressions.yaml
+wildfly-antenna sbom.cdx.json --suppressions https://example.org/suppressions.yaml
+wildfly-antenna sbom.cdx.json --no-suppressions
 ```
 
 Use your own CPE mapping for the NVD fallback:
 
 ```bash
-wildfly-cve-scanner sbom.cdx.json --nvd-fallback --cpe-mappings ./cpe-mappings.yaml
+wildfly-antenna sbom.cdx.json --nvd-fallback --cpe-mappings ./cpe-mappings.yaml
 ```
 
 The file has this format. A trailing `*` is a prefix, and the longest match wins:
@@ -147,14 +147,14 @@ mappings:
 Add the CISA KEV and FIRST EPSS exploit data, each one can be used alone:
 
 ```bash
-wildfly-cve-scanner sbom.cdx.json --kev --epss
+wildfly-antenna sbom.cdx.json --kev --epss
 ```
 
 Override the product CPE of the Red Hat build, or scan without the cache:
 
 ```bash
-wildfly-cve-scanner sbom.cdx.json --cpe cpe:/a:redhat:jboss_enterprise_application_platform:8.1
-wildfly-cve-scanner sbom.cdx.json --no-cache
+wildfly-antenna sbom.cdx.json --cpe cpe:/a:redhat:jboss_enterprise_application_platform:8.1
+wildfly-antenna sbom.cdx.json --no-cache
 ```
 
 ## Output

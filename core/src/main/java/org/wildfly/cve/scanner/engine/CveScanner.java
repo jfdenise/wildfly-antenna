@@ -63,7 +63,7 @@ import org.wildfly.cve.scanner.suppression.SuppressionsSource;
  */
 public final class CveScanner {
 
-    private static final String USER_AGENT = "wildfly-cve-scanner";
+    private static final String USER_AGENT = "wildfly-antenna";
 
     private final ScanOptions options;
     private final ScanLog log;

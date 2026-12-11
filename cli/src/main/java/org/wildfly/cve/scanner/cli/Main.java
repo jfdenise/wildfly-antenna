@@ -30,7 +30,7 @@ import picocli.CommandLine.Parameters;
 /**
  * Command line entry point: scans a CycloneDX SBOM and writes it enriched with the vulnerabilities found.
  */
-@Command(name = "wildfly-cve-scanner", mixinStandardHelpOptions = true, versionProvider = Main.Version.class,
+@Command(name = "wildfly-antenna", mixinStandardHelpOptions = true, versionProvider = Main.Version.class,
         description = "Scans a CycloneDX SBOM (compressed or not), the SBOM of an installation or the SBOM embedded in a bootable JAR "
                 + "against Red Hat CSAF VEX data and OSV.dev, and writes the SBOM enriched with the vulnerabilities found.")
 public final class Main implements Callable<Integer> {
@@ -233,7 +233,7 @@ public final class Main implements Callable<Integer> {
         @Override
         public String[] getVersion() {
             final String version = Main.class.getPackage().getImplementationVersion();
-            return new String[] { "wildfly-cve-scanner " + (version == null ? "(development)" : version) };
+            return new String[] { "wildfly-antenna " + (version == null ? "(development)" : version) };
         }
     }
 }

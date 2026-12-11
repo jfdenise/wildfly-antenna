@@ -8,12 +8,12 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>org.wildfly.tools</groupId>
-        <artifactId>wildfly-cve-scanner-parent</artifactId>
+        <artifactId>wildfly-antenna-parent</artifactId>
         <version>1.0.0.Final-SNAPSHOT</version>
     </parent>
 
-    <artifactId>wildfly-cve-scanner-core</artifactId>
-    <name>WildFly CVE Scanner - Core</name>
+    <artifactId>wildfly-antenna-core</artifactId>
+    <name>WildFly Antenna - Core</name>
     <description>Scanner library: SBOM reading, vulnerability lookups, correlation and CycloneDX enrichment.</description>
 
     <dependencies>

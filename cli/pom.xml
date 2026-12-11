@@ -8,22 +8,22 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>org.wildfly.tools</groupId>
-        <artifactId>wildfly-cve-scanner-parent</artifactId>
+        <artifactId>wildfly-antenna-parent</artifactId>
         <version>1.0.0.Final-SNAPSHOT</version>
     </parent>
 
-    <artifactId>wildfly-cve-scanner-cli</artifactId>
-    <name>WildFly CVE Scanner - CLI</name>
+    <artifactId>wildfly-antenna-cli</artifactId>
+    <name>WildFly Antenna - CLI</name>
     <description>Command line interface, packaged as a single executable (shaded) jar.</description>
 
     <dependencies>
         <dependency>
             <groupId>org.wildfly.tools</groupId>
-            <artifactId>wildfly-cve-scanner-core</artifactId>
+            <artifactId>wildfly-antenna-core</artifactId>
         </dependency>
         <dependency>
             <groupId>org.wildfly.tools</groupId>
-            <artifactId>wildfly-cve-scanner-manifest</artifactId>
+            <artifactId>wildfly-antenna-manifest</artifactId>
         </dependency>
         <!-- Maven Resolver logs with SLF4J: discard it, the CLI has its own output -->
         <dependency>

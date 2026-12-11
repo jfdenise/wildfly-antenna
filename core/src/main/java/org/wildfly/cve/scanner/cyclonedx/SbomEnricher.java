@@ -29,7 +29,7 @@ public final class SbomEnricher {
     /**
      * The name under which the scanner is recorded in the tools of the document.
      */
-    public static final String TOOL_NAME = "wildfly-cve-scanner";
+    public static final String TOOL_NAME = "wildfly-antenna";
 
     private static final String TOOL_DESCRIPTION = "WildFly SBOM CVE Scanner (Red Hat CSAF VEX + OSV.dev)";
 

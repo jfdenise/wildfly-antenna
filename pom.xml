@@ -13,10 +13,10 @@
     </parent>
 
     <groupId>org.wildfly.tools</groupId>
-    <artifactId>wildfly-cve-scanner-parent</artifactId>
+    <artifactId>wildfly-antenna-parent</artifactId>
     <version>1.0.0.Final-SNAPSHOT</version>
     <packaging>pom</packaging>
-    <name>WildFly CVE Scanner - Parent</name>
+    <name>WildFly Antenna - Parent</name>
     <description>Scans CycloneDX SBOMs of WildFly / JBoss EAP for known vulnerabilities (OSV.dev and Red Hat CSAF VEX)
         and produces an enriched CycloneDX SBOM.</description>
 
@@ -69,12 +69,12 @@
 
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>wildfly-cve-scanner-core</artifactId>
+                <artifactId>wildfly-antenna-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>wildfly-cve-scanner-manifest</artifactId>
+                <artifactId>wildfly-antenna-manifest</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

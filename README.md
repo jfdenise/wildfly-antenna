@@ -1,4 +1,4 @@
-# wildfly-cve-scanner
+# wildfly-antenna
 
 Scans the CycloneDX SBOM of a WildFly or JBoss EAP distribution and writes it enriched with the known vulnerabilities of
 its components. The input can be an SBOM, a compressed SBOM, an installation directory or a bootable JAR.

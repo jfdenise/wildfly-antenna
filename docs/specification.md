@@ -1,6 +1,6 @@
 # Specification
 
-This document specifies what `wildfly-cve-scanner` reports, and from which source. How the code is organised is in
+This document specifies what `wildfly-antenna` reports, and from which source. How the code is organised is in
 [architecture.md](architecture.md). How to run it is in [cli.md](cli.md).
 
 The specification is organised around one distinction: a component is **upstream** or **downstream**. The two are
@@ -124,7 +124,7 @@ Requests are sequential, at least 6.5 s apart, or 0.7 s apart when the environme
 key is never taken from an option or a file.
 
 NVD findings are **lower confidence**: the record is marked as CPE matched, the vulnerability carries the property
-`wildfly-cve-scanner:detection = nvd-cpe-match`, and the findings table adds a "Lower confidence" line. They are
+`wildfly-antenna:detection = nvd-cpe-match`, and the findings table adds a "Lower confidence" line. They are
 subject to suppressions like OSV findings.
 
 **Step 4: suppressions.** See section 3.4.
@@ -311,10 +311,10 @@ Properties:
 
 | Property | Value |
 |---|---|
-| `wildfly-cve-scanner:cisa-kev` | `true` when in KEV |
-| `wildfly-cve-scanner:cisa-kev:date-added`, `:due-date`, `:ransomware-use` | KEV details |
-| `wildfly-cve-scanner:epss:score`, `:percentile`, `:date` | EPSS details |
-| `wildfly-cve-scanner:detection` | `nvd-cpe-match`, for fallback findings only |
+| `wildfly-antenna:cisa-kev` | `true` when in KEV |
+| `wildfly-antenna:cisa-kev:date-added`, `:due-date`, `:ransomware-use` | KEV details |
+| `wildfly-antenna:epss:score`, `:percentile`, `:date` | EPSS details |
+| `wildfly-antenna:detection` | `nvd-cpe-match`, for fallback findings only |
 
 The console table has the columns `COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]`. `EPSS` appears when
 `--epss` found scores, `KEV` when `--kev` found known exploited CVEs, `ANALYSIS` when a downstream component is present.

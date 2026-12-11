@@ -296,7 +296,7 @@ class CveScannerTest {
         final JsonNode vulnerability = java.util.stream.StreamSupport
                 .stream(MAPPER.readTree(output.toFile()).path("vulnerabilities").spliterator(), false)
                 .filter(v -> "CVE-2024-9999".equals(v.path("id").asText())).findFirst().orElseThrow();
-        assertThat(vulnerability.path("properties").toString()).contains("wildfly-cve-scanner:detection")
+        assertThat(vulnerability.path("properties").toString()).contains("wildfly-antenna:detection")
                 .contains("nvd-cpe-match");
     }
 
@@ -376,7 +376,7 @@ class CveScannerTest {
         assertThat(redHat.path("analysis").path("state").asText()).isEqualTo("in_triage");
         assertThat(redHat.path("affects").get(0).path("ref").asText()).startsWith("pkg:maven/org.jboss.example/");
         assertThat(redHat.path("ratings").get(0).path("source").path("name").asText()).isEqualTo("RED HAT");
-        assertThat(written.path("metadata").path("tools").path("components").toString()).contains("wildfly-cve-scanner");
+        assertThat(written.path("metadata").path("tools").path("components").toString()).contains("wildfly-antenna");
     }
 
     private static JsonNode vex(final String cve, final String category, final String product) {
