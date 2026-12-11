@@ -88,7 +88,7 @@ public final class Main implements Callable<Integer> {
     private String cpeMappings;
 
     @Option(names = "--cache-dir", paramLabel = "DIR", description = "Where the answers of the services are cached "
-            + "(default: ${DEFAULT-VALUE}).", defaultValue = "${sys:user.home}/.wildfly-cve-scanner-cache")
+            + "(default: ${DEFAULT-VALUE}).", defaultValue = "${sys:user.home}/" + ScanOptions.DEFAULT_CACHE_DIRECTORY_NAME)
     private Path cacheDir;
 
     @Option(names = "--no-cache", description = "Do not cache the answers of the services.")

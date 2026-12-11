@@ -277,7 +277,7 @@ A failed lookup can therefore hide findings: it is logged, and the scan still su
 
 ## 6. Cache
 
-Under `--cache-dir` (default `~/.wildfly-cve-scanner-cache`). `--no-cache` disables it.
+Under `--cache-dir` (default `~/.wildfly-antenna-cache`). `--no-cache` disables it.
 
 | Bucket | Content | Expiry |
 |---|---|---|

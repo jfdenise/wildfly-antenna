@@ -58,7 +58,7 @@ as a Maven component. No SBOM is written, only the findings table is printed. `-
 | `--epss` | off | Add the FIRST EPSS probability of exploitation of each CVE. |
 | `--nvd-fallback` | off | Query NVD for upstream components OSV found nothing for. |
 | `--cpe-mappings FILE\|URL` | bundled mapping | Maven artifact to CPE mapping used by `--nvd-fallback`. |
-| `--cache-dir DIR` | `~/.wildfly-cve-scanner-cache` | Directory of the response cache. |
+| `--cache-dir DIR` | `~/.wildfly-antenna-cache` | Directory of the response cache. |
 | `--no-cache` | | Do not read or write the cache. |
 | `--workers N` | `20` | Number of parallel lookups. Red Hat may answer HTTP 403 when it gets too many requests: the scanner retries, and warns if some lookups stay refused. Use fewer workers then. |
 | `--timeout SECONDS` | `30` | Timeout of each HTTP request. |
@@ -194,7 +194,7 @@ COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
 
 ## Cache
 
-Answers are kept in `~/.wildfly-cve-scanner-cache`, one file per answer.
+Answers are kept in `~/.wildfly-antenna-cache`, one file per answer.
 
 - OSV and Red Hat answers **never expire**. A vulnerability published after a first scan is not seen until you pass
   `--no-cache` or delete the directory.

@@ -137,7 +137,7 @@ a fake client with canned answers.
 ## Caching
 
 `DiskResponseCache` stores one JSON file per answer under `<cache>/<bucket>/<key>.json`. The default directory is
-`~/.wildfly-cve-scanner-cache`.
+`~/.wildfly-antenna-cache`.
 
 | Bucket | Content | Expiry |
 |---|---|---|

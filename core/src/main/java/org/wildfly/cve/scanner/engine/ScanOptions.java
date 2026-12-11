@@ -6,6 +6,7 @@
 package org.wildfly.cve.scanner.engine;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.Objects;
 
@@ -15,6 +16,13 @@ import org.wildfly.cve.scanner.ScanLog;
  * Settings of a scan.
  */
 public final class ScanOptions {
+
+    /** The name of the default cache directory, in the home directory of the user. */
+    public static final String DEFAULT_CACHE_DIRECTORY_NAME = ".wildfly-antenna-cache";
+
+    /** The default directory caching the answers of the services, shared by every front end of the scanner. */
+    public static final Path DEFAULT_CACHE_DIRECTORY = Paths.get(System.getProperty("user.home"),
+            DEFAULT_CACHE_DIRECTORY_NAME);
 
     private static final int DEFAULT_WORKERS = 20;
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
