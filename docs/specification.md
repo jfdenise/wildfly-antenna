@@ -20,8 +20,18 @@ scanned with different sources and different strategies, and the sections below 
 A bootable JAR without one of these two entries is an error. Other `META-INF/sbom/*.cdx.json` entries (Glow embeds
 deployment SBOMs there) are not used. The scanner does not extract an SBOM from a container image or a WAR.
 
+**Channel manifests.** Instead of an SBOM, the input can be WildFly channel manifests, given by their Maven
+coordinates `groupId:artifactId[:version]` (`--manifest`). A missing version is the latest final version, never an
+Alpha, Beta, CR or SNAPSHOT. The manifest artifacts are resolved from Maven, and the manifests they `requires` are
+scanned too (`org.wildfly.channels:wildfly` requires `org.wildfly.channels:wildfly-ee`). Each stream with a fixed version
+is scanned as a `pkg:maven` component; a stream selecting its version with a pattern is skipped, and a stream provided by
+several manifests with the same version is scanned once. A manifest declares no product CPE, so every component is
+upstream: the scan uses OSV.dev (and the NVD fallback, the KEV and EPSS enrichment if enabled) and the WildFly
+suppressions, never Red Hat security data. The manifest only lists the versions WildFly manages: a finding means the
+version is vulnerable, not that the vulnerable code is reachable.
+
 **Output.** The input document with its `vulnerabilities` array replaced (see section 7), plus a findings table on the
-console.
+console. A manifest scan writes no document, only the findings table.
 
 **Scanned components.** Maven components (`pkg:maven`) and npm components (`pkg:npm`). Components of any other type
 (`pkg:generic`, for example) are not looked up.
@@ -335,3 +345,4 @@ Cells are truncated to `--width`.
 | JBoss EAP 8.1.9.1 | 1007 | 274 CVEs on 221 components, identical to the Python scanner |
 | WildFly | not recorded | 7 CVEs |
 | WildFly bootable JAR | 1187 | 7 CVEs on 6 components, with or without the NVD fallback |
+| Manifest `org.wildfly.channels:wildfly:42.0.1.Final` (+ `wildfly-ee`) | 804 streams (136 + 669, one in both) | 3 CVEs on 2 streams |

@@ -13,13 +13,13 @@ mvn -q install
 This builds one executable jar:
 
 ```
-cli/target/wildfly-cve-scanner-cli-1.0.0.Final-SNAPSHOT.jar
+cli/target/wildfly-antenna.jar
 ```
 
-The examples below use `wildfly-cve-scanner` for `java -jar cli/target/wildfly-cve-scanner-cli-1.0.0.Final-SNAPSHOT.jar`:
+The examples below use `wildfly-cve-scanner` for `java -jar cli/target/wildfly-antenna.jar`:
 
 ```bash
-alias wildfly-cve-scanner='java -jar cli/target/wildfly-cve-scanner-cli-1.0.0.Final-SNAPSHOT.jar'
+alias wildfly-cve-scanner='java -jar cli/target/wildfly-antenna.jar'
 ```
 
 ## Usage
