@@ -7,11 +7,13 @@ package org.wildfly.cve.scanner.engine;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -22,11 +24,18 @@ import org.wildfly.cve.scanner.cache.DiskResponseCache;
 import org.wildfly.cve.scanner.cache.ResponseCache;
 import org.wildfly.cve.scanner.cyclonedx.SbomEnricher;
 import org.wildfly.cve.scanner.http.JdkJsonHttpClient;
+import org.wildfly.cve.scanner.exploit.EpssClient;
+import org.wildfly.cve.scanner.exploit.KevClient;
 import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.model.Ecosystem;
+import org.wildfly.cve.scanner.model.EpssScore;
+import org.wildfly.cve.scanner.model.KnownExploited;
 import org.wildfly.cve.scanner.model.ProductCpe;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.VulnerabilityRecord;
+import org.wildfly.cve.scanner.nvd.CpeMappings;
+import org.wildfly.cve.scanner.nvd.NvdClient;
+import org.wildfly.cve.scanner.nvd.NvdVulnerability;
 import org.wildfly.cve.scanner.osv.OsvClient;
 import org.wildfly.cve.scanner.osv.OsvQuery;
 import org.wildfly.cve.scanner.osv.OsvVulnerability;
@@ -35,6 +44,8 @@ import org.wildfly.cve.scanner.redhat.VexDocument;
 import org.wildfly.cve.scanner.sbom.ProductCpes;
 import org.wildfly.cve.scanner.sbom.SbomReader;
 import org.wildfly.cve.scanner.sbom.ScannedSbom;
+import org.wildfly.cve.scanner.suppression.Suppressions;
+import org.wildfly.cve.scanner.suppression.SuppressionsSource;
 
 /**
  * Scans an SBOM for known vulnerabilities.
@@ -42,6 +53,13 @@ import org.wildfly.cve.scanner.sbom.ScannedSbom;
  * Every component is checked against OSV.dev. Components built by Red Hat (downstream components) are also checked
  * against the Red Hat security data of the product the SBOM describes, which is authoritative for them: it knows the
  * backported fixes and the advisories.
+ * <p>
+ * Optionally (see {@link ScanOptions#nvdFallback()}), an upstream component OSV.dev reports nothing for is looked up
+ * in NVD by CPE, provided its artifact is in the curated CPE mappings: OSV.dev is the primary source, NVD only fills
+ * its gaps, and only where the CPE is known to be the right one.
+ * <p>
+ * The suppressions of the options (vulnerabilities triaged as not affecting WildFly) are only applied to an SBOM without
+ * any downstream component, that is a WildFly SBOM, never to a JBoss EAP one.
  */
 public final class CveScanner {
 
@@ -52,6 +70,11 @@ public final class CveScanner {
     private final OsvClient osv;
     private final RedHatSecurityClient redHat;
     private final ParallelLookups lookups;
+    private final SuppressionsSource suppressionsSource;
+    private final KevClient kev;
+    private final EpssClient epss;
+    private final JsonHttpClient http;
+    private final ResponseCache cache;
 
     /**
      * @param options the settings of the scans
@@ -64,6 +87,11 @@ public final class CveScanner {
         this.osv = new OsvClient(http, cache, log);
         this.redHat = new RedHatSecurityClient(http, cache);
         this.lookups = new ParallelLookups(options.workers(), log, cache);
+        this.suppressionsSource = new SuppressionsSource(http, cache, log);
+        this.kev = new KevClient(http, cache, log);
+        this.epss = new EpssClient(http, cache, log);
+        this.http = http;
+        this.cache = cache;
     }
 
     /**
@@ -113,20 +141,136 @@ public final class CveScanner {
                 : ProductCpes.overridden(options.cpeOverride(), options.cpeScope());
         log.info("Product CPEs: " + cpes.all().stream().map(ProductCpe::cpe).toList());
 
-        final List<ComponentScan> scans = lookUpOsv(sbom.components(), cpes);
+        List<ComponentScan> scans = lookUpOsv(sbom.components(), cpes);
         final long downstream = scans.stream().filter(ComponentScan::isDownstream).count();
         log.info("Components: " + downstream + " downstream (OSV and Red Hat), " + (scans.size() - downstream)
                 + " upstream (OSV only)");
+        if (options.nvdFallback()) {
+            scans = lookUpNvd(scans);
+        }
+        scans = suppress(scans, downstream);
 
         final RedHatFindings findings = lookUpRedHat(scans);
         final List<VulnerabilityRecord> vulnerabilities = VulnerabilityCorrelator.correlate(scans, findings);
         log.info("Found " + vulnerabilities.size() + " vulnerabilities");
+        if (options.exploitData()) {
+            addExploitData(vulnerabilities);
+        }
 
         final Set<String> affectedRefs = new LinkedHashSet<>();
         vulnerabilities.forEach(v -> v.affected().forEach(a -> affectedRefs.add(a.bomRef())));
         final List<SbomComponent> affected = sbom.components().stream()
                 .filter(c -> affectedRefs.contains(c.bomRef())).toList();
         return new ScanResult(sbom.components().size(), (int) downstream, vulnerabilities, affected);
+    }
+
+    /**
+     * Records which vulnerabilities are known to be exploited (CISA KEV) and their EPSS score. Only CVE ids are looked
+     * up, the other vulnerabilities (GHSA ids and so on) have neither.
+     */
+    private void addExploitData(final List<VulnerabilityRecord> vulnerabilities) {
+        final Set<String> cves = new TreeSet<>();
+        vulnerabilities.stream().map(VulnerabilityRecord::id).filter(id -> id.startsWith("CVE-")).forEach(cves::add);
+        if (cves.isEmpty()) {
+            return;
+        }
+        final Map<String, KnownExploited> exploited = kev.lookUp(cves);
+        final Map<String, EpssScore> scores = epss.scores(cves);
+        for (VulnerabilityRecord vulnerability : vulnerabilities) {
+            vulnerability.knownExploited(exploited.get(vulnerability.id()));
+            vulnerability.epss(scores.get(vulnerability.id()));
+        }
+        log.info(exploited.size() + " of " + cves.size() + " CVEs are known to be exploited (CISA KEV), "
+                + scores.size() + " have an EPSS score");
+    }
+
+    /**
+     * Drops the vulnerabilities triaged as not affecting WildFly. Nothing is dropped, and the suppressions are not even
+     * fetched, as soon as the SBOM contains a downstream component: the suppressions describe WildFly, not JBoss EAP.
+     */
+    private List<ComponentScan> suppress(final List<ComponentScan> scans, final long downstream) {
+        if (options.suppressions() == null) {
+            return scans;
+        }
+        if (downstream > 0) {
+            log.info("Suppressions not applied: the SBOM contains Red Hat built components, they only apply to WildFly");
+            return scans;
+        }
+        final Suppressions suppressions = suppressionsSource.load(options.suppressions(), LocalDate.now());
+        if (suppressions.isEmpty()) {
+            return scans;
+        }
+        log.info("Suppressions: " + suppressions.size() + " rules from " + options.suppressions());
+        if (suppressions.expired() > 0) {
+            log.info(suppressions.expired() + " expired suppressions ignored");
+        }
+        int count = 0;
+        final List<ComponentScan> result = new ArrayList<>();
+        for (ComponentScan scan : scans) {
+            final List<OsvVulnerability> kept = new ArrayList<>();
+            for (OsvVulnerability vulnerability : scan.osvVulnerabilities()) {
+                final List<String> ids = new ArrayList<>(vulnerability.cveAliases());
+                ids.add(vulnerability.id());
+                final Optional<String> rule = suppressions.find(scan.component(), ids);
+                if (rule.isPresent()) {
+                    count++;
+                    log.debug("Suppressed " + vulnerability.primaryId() + " on " + scan.component().displayName() + " ("
+                            + rule.get() + ")");
+                } else {
+                    kept.add(vulnerability);
+                }
+            }
+            final List<NvdVulnerability> keptNvd = new ArrayList<>();
+            for (NvdVulnerability vulnerability : scan.nvdVulnerabilities()) {
+                final Optional<String> rule = suppressions.find(scan.component(), List.of(vulnerability.id()));
+                if (rule.isPresent()) {
+                    count++;
+                    log.debug("Suppressed " + vulnerability.id() + " on " + scan.component().displayName() + " ("
+                            + rule.get() + ")");
+                } else {
+                    keptNvd.add(vulnerability);
+                }
+            }
+            result.add(new ComponentScan(scan.component(), scan.cpe(), kept, keptNvd));
+        }
+        log.info("Suppressed " + count + " vulnerabilities on components");
+        return result;
+    }
+
+    /**
+     * Asks NVD about the upstream components OSV.dev reports nothing for, whose artifact has a CPE in the mappings.
+     * NVD matches the CPE of the exact version against its version ranges, so the CVEs returned affect that version.
+     */
+    private List<ComponentScan> lookUpNvd(final List<ComponentScan> scans) {
+        final CpeMappings mappings = CpeMappings.load(options.cpeMappings(), http, log);
+        final NvdClient nvd = new NvdClient(http, cache, log, options.nvdApiKey());
+        final Map<String, String> cpeByComponent = new LinkedHashMap<>();
+        for (ComponentScan scan : scans) {
+            if (!scan.isDownstream() && scan.osvVulnerabilities().isEmpty()) {
+                mappings.resolve(scan.component()).ifPresent(cpe -> cpeByComponent.put(scan.component().bomRef(), cpe));
+            }
+        }
+        final Set<String> distinct = new TreeSet<>(cpeByComponent.values());
+        if (distinct.isEmpty()) {
+            return scans;
+        }
+        log.progress("Asking NVD about " + distinct.size() + " components OSV.dev reports nothing for");
+        final Map<String, List<NvdVulnerability>> byCpe = new LinkedHashMap<>();
+        int done = 0;
+        for (String cpe : distinct) {
+            byCpe.put(cpe, nvd.lookUp(cpe));
+            log.debug("NVD " + (++done) + "/" + distinct.size() + " " + cpe + ": " + byCpe.get(cpe).size());
+        }
+        final List<ComponentScan> result = new ArrayList<>();
+        int found = 0;
+        for (ComponentScan scan : scans) {
+            final String cpe = cpeByComponent.get(scan.component().bomRef());
+            final List<NvdVulnerability> vulnerabilities = cpe == null ? List.of() : byCpe.get(cpe);
+            found += vulnerabilities.size();
+            result.add(new ComponentScan(scan.component(), scan.cpe(), scan.osvVulnerabilities(), vulnerabilities));
+        }
+        log.info("NVD found " + found + " vulnerabilities not reported by OSV.dev");
+        return result;
     }
 
     private List<ComponentScan> lookUpOsv(final List<SbomComponent> components, final ProductCpes cpes) {

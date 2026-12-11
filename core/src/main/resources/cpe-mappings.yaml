@@ -1,0 +1,63 @@
+# Maven artifacts mapped to the CPE (vendor:product) NVD uses for them.
+#
+# Used by the NVD fallback, which asks NVD about an artifact only when OSV.dev reports nothing for it. Only mappings
+# where one artifact (or a family of artifacts released together, with the same version) is the product of the CPE are
+# listed: a wrong mapping reports vulnerabilities of another product or version. For instance resteasy-tracing-api is
+# versioned on its own (2.0.2.Final) while the other RESTEasy artifacts are 7.0.6.Final, so RESTEasy is listed
+# artifact by artifact.
+#
+# Format: "groupId:artifactId": "vendor:product". A key ending with * matches the artifacts starting with the key
+# (the longest key wins). Every vendor:product has been checked against the NVD CPE dictionary.
+mappings:
+  "com.fasterxml.jackson.core:jackson-databind": "fasterxml:jackson-databind"
+  "com.fasterxml.jackson.core:jackson-core": "fasterxml:jackson-core"
+  "com.fasterxml.woodstox:woodstox-core": "fasterxml:woodstox"
+  "com.google.guava:guava": "google:guava"
+  "com.google.protobuf:protobuf-java": "google:protobuf-java"
+  "com.google.code.gson:gson": "google:gson"
+  "com.h2database:h2": "h2database:h2"
+  "commons-beanutils:commons-beanutils": "apache:commons_beanutils"
+  "commons-collections:commons-collections": "apache:commons_collections"
+  "commons-io:commons-io": "apache:commons_io"
+  "org.apache.commons:commons-lang3": "apache:commons_lang"
+  "org.apache.commons:commons-text": "apache:commons_text"
+  "org.apache.httpcomponents:httpclient": "apache:httpclient"
+  "org.apache.lucene:lucene-*": "apache:lucene"
+  "org.apache.santuario:xmlsec": "apache:santuario_xml_security_for_java"
+  "org.apache.sshd:sshd-*": "apache:mina_sshd"
+  "org.apache.velocity:velocity-engine-core": "apache:velocity_engine"
+  "org.apache.kafka:kafka-clients": "apache:kafka"
+  "org.apache.cxf:cxf-*": "apache:cxf"
+  "org.apache.wss4j:wss4j-*": "apache:wss4j"
+  "org.apache.logging.log4j:log4j-*": "apache:log4j"
+  "org.apache.artemis:artemis-*": "apache:activemq_artemis"
+  "org.apache.neethi:neethi": "apache:neethi"
+  "org.apache.qpid:proton-j": "apache:qpid_proton-j"
+  "org.apache.johnzon:johnzon-core": "apache:johnzon"
+  "org.bouncycastle:bc*": "bouncycastle:bc-java"
+  "org.eclipse.jgit:org.eclipse.jgit": "eclipse:jgit"
+  "org.eclipse.parsson:parsson": "eclipse:parsson"
+  "org.glassfish:jakarta.faces": "eclipse:mojarra"
+  "org.hibernate.orm:hibernate-core": "hibernate:hibernate_orm"
+  "org.hibernate.validator:hibernate-validator": "redhat:hibernate_validator"
+  "org.infinispan:infinispan-*": "infinispan:infinispan"
+  "org.jboss.resteasy:resteasy-core": "redhat:resteasy"
+  "org.jboss.resteasy:resteasy-core-spi": "redhat:resteasy"
+  "org.jboss.resteasy:resteasy-client": "redhat:resteasy"
+  "org.jboss.resteasy:resteasy-client-api": "redhat:resteasy"
+  "org.jboss.resteasy:resteasy-crypto": "redhat:resteasy"
+  "org.jboss.xnio:xnio-*": "redhat:xnio"
+  "org.jboss.remoting:jboss-remoting": "redhat:jboss-remoting"
+  "org.jgroups:jgroups": "redhat:jgroups"
+  "org.slf4j:slf4j-api": "qos:slf4j"
+  "org.yaml:snakeyaml": "snakeyaml_project:snakeyaml"
+  "org.xerial.snappy:snappy-java": "xerial:snappy-java"
+  "org.bitbucket.b_c:jose4j": "jose4j_project:jose4j"
+  "org.cryptacular:cryptacular": "vt:cryptacular"
+  "org.jasypt:jasypt": "jasypt_project:jasypt"
+  "org.opensaml:opensaml-*": "shibboleth:opensaml"
+  "io.undertow:undertow-core": "redhat:undertow"
+  "io.netty:netty-*": "netty:netty"
+  "io.smallrye:smallrye-health": "redhat:smallrye_health"
+  "org.wildfly.core:wildfly-*": "redhat:wildfly_core"
+  "org.wildfly.security:wildfly-elytron*": "redhat:wildfly_elytron"

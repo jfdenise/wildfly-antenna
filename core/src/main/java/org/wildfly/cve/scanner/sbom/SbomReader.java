@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import dev.cyberstamp.maven.assembly.sbom.BomReader;
 import dev.cyberstamp.maven.assembly.sbom.Purl;
@@ -31,15 +33,17 @@ public final class SbomReader {
     }
 
     /**
-     * @param input a CycloneDX JSON file, gzip compressed or not, or a directory containing one, see
-     *        {@link SbomLocator#locate(Path)}
+     * @param input a CycloneDX JSON file, gzip compressed or not, a directory containing one, or a bootable JAR
+     *        containing one in {@value SbomLocator#JAR_SBOM_DIRECTORY}, see {@link SbomLocator#locate(Path)}
      * @return the SBOM
      * @throws IllegalArgumentException if there is no SBOM, or it is not a readable CycloneDX document
      */
     public static ScannedSbom read(final Path input) {
         final Path file = SbomLocator.locate(input);
         final Bom bom;
-        if (SbomLocator.isCompressed(file)) {
+        if (SbomLocator.isArchive(file)) {
+            bom = readArchive(file);
+        } else if (SbomLocator.isCompressed(file)) {
             try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
                 bom = BomReader.readBom(in);
             } catch (IOException e) {
@@ -52,6 +56,28 @@ public final class SbomReader {
             throw new IllegalArgumentException("Not a valid CycloneDX document: " + file);
         }
         return read(bom);
+    }
+
+    private static Bom readArchive(final Path jar) {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            for (String name : new String[] { SbomLocator.SBOM_FILE, SbomLocator.COMPRESSED_SBOM_FILE }) {
+                final ZipEntry entry = zip.getEntry(SbomLocator.JAR_SBOM_DIRECTORY + name);
+                if (entry != null && !entry.isDirectory()) {
+                    try (InputStream in = zip.getInputStream(entry)) {
+                        final Bom bom = BomReader.readBom(name.endsWith(".gz") ? new GZIPInputStream(in) : in);
+                        if (bom == null) {
+                            throw new IllegalArgumentException("Not a valid CycloneDX document: " + jar + "!/"
+                                    + entry.getName());
+                        }
+                        return bom;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Cannot read the SBOM of " + jar + ": " + e.getMessage(), e);
+        }
+        throw new IllegalArgumentException("No " + SbomLocator.JAR_SBOM_DIRECTORY + SbomLocator.SBOM_FILE + " or "
+                + SbomLocator.JAR_SBOM_DIRECTORY + SbomLocator.COMPRESSED_SBOM_FILE + " found in " + jar);
     }
 
     /**

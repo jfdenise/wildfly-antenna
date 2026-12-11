@@ -19,6 +19,7 @@ import org.wildfly.cve.scanner.engine.ScanResult;
 import org.wildfly.cve.scanner.report.FindingsTable;
 import org.wildfly.cve.scanner.sbom.CpeScope;
 import org.wildfly.cve.scanner.sbom.SbomLocator;
+import org.wildfly.cve.scanner.suppression.SuppressionsSource;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -28,18 +29,19 @@ import picocli.CommandLine.Parameters;
  * Command line entry point: scans a CycloneDX SBOM and writes it enriched with the vulnerabilities found.
  */
 @Command(name = "wildfly-cve-scanner", mixinStandardHelpOptions = true, versionProvider = Main.Version.class,
-        description = "Scans a CycloneDX SBOM (or the SBOM of an installation) against Red Hat CSAF VEX data and OSV.dev, and writes the SBOM "
-                + "enriched with the vulnerabilities found.")
+        description = "Scans a CycloneDX SBOM (compressed or not), the SBOM of an installation or the SBOM embedded in a bootable JAR "
+                + "against Red Hat CSAF VEX data and OSV.dev, and writes the SBOM enriched with the vulnerabilities found.")
 public final class Main implements Callable<Integer> {
 
-    @Parameters(index = "0", paramLabel = "SBOM|DIR",
-            description = "The CycloneDX JSON SBOM to scan, gzip compressed or not, or an installation directory "
-                    + "containing sbom.cdx.json or sbom.cdx.json.gz.")
+    @Parameters(index = "0", paramLabel = "SBOM|DIR|JAR",
+            description = "The CycloneDX JSON SBOM to scan, gzip compressed or not, an installation directory "
+                    + "containing sbom.cdx.json or sbom.cdx.json.gz, or a bootable JAR containing "
+                    + "META-INF/sbom/sbom.cdx.json or sbom.cdx.json.gz.")
     private Path input;
 
     @Option(names = { "-o", "--output" }, paramLabel = "FILE",
-            description = "The enriched SBOM to write (default: <name>.enriched.cdx.json next to the SBOM file, "
-                    + "or in the current directory when scanning an installation directory).")
+            description = "The enriched SBOM to write (default: <name>.enriched.cdx.json next to the SBOM file or "
+                    + "bootable JAR, or in the current directory when scanning an installation directory).")
     private Path output;
 
     @Option(names = "--cpe", paramLabel = "CPE",
@@ -52,6 +54,31 @@ public final class Main implements Callable<Integer> {
                     + "(default; the components with a .redhat-NNNNN version or their own Red Hat CPE, the others are "
                     + "checked against OSV.dev only) or all.")
     private String cpeScope;
+
+    @Option(names = "--suppressions", paramLabel = "FILE|URL", defaultValue = SuppressionsSource.WILDFLY_DEFAULT,
+            description = "The suppressions YAML file or https URL listing the CVEs triaged as not affecting WildFly "
+                    + "(default: ${DEFAULT-VALUE}, the file of wildfly-security/wildfly-sca-scanner). Applied only when "
+                    + "the SBOM contains no Red Hat built component, never to a JBoss EAP SBOM, in which case nothing "
+                    + "is fetched. Rules past their 'until' date are ignored.")
+    private String suppressions;
+
+    @Option(names = "--no-suppressions", description = "Report every vulnerability, do not apply any suppression.")
+    private boolean noSuppressions;
+
+    @Option(names = "--no-exploit-data", description = "Do not look the vulnerabilities up in the CISA Known "
+            + "Exploited Vulnerabilities catalog and FIRST EPSS (the default is to add whether a CVE is known to be "
+            + "exploited and its probability of exploitation).")
+    private boolean noExploitData;
+
+    @Option(names = "--nvd-fallback", description = "For the components OSV.dev reports nothing for, whose Maven "
+            + "artifact is in the CPE mappings, also ask NVD for the CVEs of their CPE and version. Such findings are "
+            + "marked as lower confidence. Without an NVD API key (environment variable NVD_API_KEY) NVD allows 5 "
+            + "requests per 30 seconds, so the first scan can take minutes; the answers are then cached.")
+    private boolean nvdFallback;
+
+    @Option(names = "--cpe-mappings", paramLabel = "FILE|URL", description = "The YAML file or https URL mapping Maven "
+            + "artifacts to NVD CPEs, used by --nvd-fallback (default: the mappings bundled with the scanner).")
+    private String cpeMappings;
 
     @Option(names = "--cache-dir", paramLabel = "DIR", description = "Where the answers of the services are cached "
             + "(default: ${DEFAULT-VALUE}).", defaultValue = "${sys:user.home}/.wildfly-cve-scanner-cache")
@@ -101,6 +128,11 @@ public final class Main implements Callable<Integer> {
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .cpeScope(scope)
                 .cpeOverride(cpe)
+                .suppressions(noSuppressions ? null : suppressions)
+                .exploitData(!noExploitData)
+                .nvdFallback(nvdFallback)
+                .cpeMappings(cpeMappings)
+                .nvdApiKey(System.getenv("NVD_API_KEY"))
                 .log(new ConsoleLog(System.err, verbose))
                 .build();
         final ScanResult result;
@@ -120,11 +152,18 @@ public final class Main implements Callable<Integer> {
     static Path defaultOutput(final Path input) {
         final Path sbom = SbomLocator.locate(input);
         String name = sbom.getFileName().toString();
-        if (SbomLocator.isCompressed(sbom)) {
-            name = name.substring(0, name.length() - ".gz".length());
+        final String enriched;
+        if (SbomLocator.isArchive(sbom)) {
+            // The SBOM is inside the bootable JAR: write it next to it, named after the JAR
+            final int dot = name.lastIndexOf('.');
+            enriched = (dot <= 0 ? name : name.substring(0, dot)) + ".enriched.cdx.json";
+        } else {
+            if (name.endsWith(".gz")) {
+                name = name.substring(0, name.length() - ".gz".length());
+            }
+            final int dot = name.indexOf('.');
+            enriched = dot < 0 ? name + ".enriched" : name.substring(0, dot) + ".enriched" + name.substring(dot);
         }
-        final int dot = name.indexOf('.');
-        final String enriched = dot < 0 ? name + ".enriched" : name.substring(0, dot) + ".enriched" + name.substring(dot);
         // Never write into an installation
         return Files.isDirectory(input) ? Path.of(enriched) : sbom.resolveSibling(enriched);
     }

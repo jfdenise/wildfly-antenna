@@ -16,7 +16,15 @@ public enum CacheBucket {
     /** Red Hat Security Data: CVEs of a package. */
     REDHAT_PACKAGE("rh_pkg"),
     /** Red Hat CSAF VEX document of a CVE. */
-    CSAF_VEX("csaf_vex");
+    CSAF_VEX("csaf_vex"),
+    /** CISA Known Exploited Vulnerabilities catalog, reduced to the fields used. */
+    KEV("kev"),
+    /** FIRST EPSS score of a CVE. */
+    EPSS("epss"),
+    /** Suppressions document fetched from a URL, stored as a JSON string. */
+    SUPPRESSIONS("suppressions"),
+    /** NVD answer listing the CVEs of a CPE name. */
+    NVD("nvd");
 
     private final String directory;
 

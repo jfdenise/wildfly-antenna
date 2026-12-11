@@ -26,6 +26,17 @@ class MainTest {
     }
 
     @Test
+    void outputOfBootableJarIsNamedAfterTheJar() throws IOException {
+        final Path jar = dir.resolve("server-bootable.jar");
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(jar))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("META-INF/sbom/sbom.cdx.json"));
+            zip.write("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        assertThat(Main.defaultOutput(jar)).isEqualTo(dir.resolve("server-bootable.enriched.cdx.json"));
+    }
+
+    @Test
     void outputOfInstallationIsNotInsideIt() throws IOException {
         Files.writeString(dir.resolve("sbom.cdx.json.gz"), "x");
         assertThat(Main.defaultOutput(dir)).isEqualTo(Path.of("sbom.enriched.cdx.json"));

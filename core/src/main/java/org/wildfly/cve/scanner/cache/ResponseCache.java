@@ -6,6 +6,7 @@
 package org.wildfly.cve.scanner.cache;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Optional;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -54,6 +55,17 @@ public interface ResponseCache {
      * @return the cached response, empty if there is none
      */
     Optional<JsonNode> get(CacheBucket bucket, String key);
+
+    /**
+     * @param bucket the kind of response
+     * @param key the key within the bucket
+     * @param maxAge how long ago the response may have been stored
+     * @return the cached response, empty if there is none or it is older than {@code maxAge}. A cache that does not
+     *         record when responses were stored returns them whatever their age.
+     */
+    default Optional<JsonNode> getFresh(final CacheBucket bucket, final String key, final Duration maxAge) {
+        return get(bucket, key);
+    }
 
     /**
      * Stores a response. A failure to store is not an error, the response is just not cached.

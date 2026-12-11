@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -54,6 +56,20 @@ public final class DiskResponseCache implements ResponseCache {
             // An unreadable entry is treated as absent and gets replaced
             return Optional.empty();
         }
+    }
+
+    @Override
+    public Optional<JsonNode> getFresh(final CacheBucket bucket, final String key, final Duration maxAge) {
+        try {
+            final Path file = file(bucket, key);
+            if (!Files.isRegularFile(file)
+                    || Files.getLastModifiedTime(file).toInstant().isBefore(Instant.now().minus(maxAge))) {
+                return Optional.empty();
+            }
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+        return get(bucket, key);
     }
 
     @Override

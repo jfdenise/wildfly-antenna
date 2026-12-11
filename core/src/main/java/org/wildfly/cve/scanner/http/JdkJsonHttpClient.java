@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -49,12 +50,25 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
 
     @Override
     public Optional<JsonNode> get(final URI uri) {
-        final HttpRequest request = builder(uri).GET().build();
+        return get(uri, Map.of());
+    }
+
+    @Override
+    public Optional<JsonNode> get(final URI uri, final Map<String, String> headers) {
+        final HttpRequest.Builder builder = builder(uri);
+        headers.forEach(builder::header);
+        final HttpRequest request = builder.GET().build();
         final HttpResponse<String> response = send(request);
         if (response.statusCode() == 404) {
             return Optional.empty();
         }
         return Optional.of(parse(uri, response));
+    }
+
+    @Override
+    public Optional<String> getText(final URI uri) {
+        final HttpResponse<String> response = send(builder(uri).GET().build());
+        return response.statusCode() == 404 ? Optional.empty() : Optional.of(response.body());
     }
 
     @Override

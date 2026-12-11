@@ -6,6 +6,7 @@
 package org.wildfly.cve.scanner.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -131,6 +132,192 @@ class CveScannerTest {
     }
 
     @Test
+    void suppressionsApplyToWildFlySbom() throws IOException {
+        Files.writeString(sbom, Files.readString(sbom).replaceAll("(?s)\"metadata\": \\{.*?\\},\\s*\"components\"",
+                "\"components\""));
+        final ScanResult result = scan(ScanOptions.builder().suppressions(suppressions("CVE-2024-3333")).build());
+
+        // The suppressed CVE of the upstream library is dropped, the other one is kept
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id).containsExactly("CVE-2024-1111");
+    }
+
+    @Test
+    void suppressionsNeverApplyToEapSbom() throws IOException {
+        final ScanResult result = scan(ScanOptions.builder().suppressions(suppressions("CVE-2024-3333")).build());
+
+        assertThat(result.downstreamComponents()).isEqualTo(1);
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+    }
+
+    @Test
+    void suppressionsAreFetchedFromAnUrlOnlyForWildFly() throws IOException {
+        final String url = "https://example.org/suppressions.yaml";
+        services.texts.put(url, suppressionsYaml("CVE-2024-3333"));
+
+        // EAP SBOM: neither applied nor fetched
+        scan(ScanOptions.builder().suppressions(url).build());
+        assertThat(services.requested).doesNotContain(url);
+
+        Files.writeString(sbom, Files.readString(sbom).replaceAll("(?s)\"metadata\": \\{.*?\\},\\s*\"components\"",
+                "\"components\""));
+        final ScanResult result = scan(ScanOptions.builder().suppressions(url).build());
+        assertThat(services.requested).contains(url);
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id).containsExactly("CVE-2024-1111");
+    }
+
+    @Test
+    void unreachableSuppressionsAreNotFatal() throws IOException {
+        Files.writeString(sbom, Files.readString(sbom).replaceAll("(?s)\"metadata\": \\{.*?\\},\\s*\"components\"",
+                "\"components\""));
+        services.failing.add("example.org");
+        final ScanResult result = scan(ScanOptions.builder().suppressions("https://example.org/s.yaml").build());
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-1111", "CVE-2024-3333");
+    }
+
+    @Test
+    void unreadableSuppressionsFileFailsTheScan() throws IOException {
+        Files.writeString(sbom, Files.readString(sbom).replaceAll("(?s)\"metadata\": \\{.*?\\},\\s*\"components\"",
+                "\"components\""));
+        assertThatThrownBy(() -> scan(ScanOptions.builder().suppressions(dir.resolve("missing.yaml").toString()).build()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing.yaml");
+    }
+
+    private String suppressions(final String cve) throws IOException {
+        return Files.writeString(dir.resolve("suppressions.yaml"), suppressionsYaml(cve)).toString();
+    }
+
+    private static String suppressionsYaml(final String cve) {
+        return ("""
+                suppressions:
+                - id: upstream-lib
+                  type: cve-triage
+                  match:
+                    package-url: ^pkg:maven/com\\.acme/upstream\\-lib@.*$
+                  suppress:
+                    cves:
+                    - %s
+                """).formatted(cve);
+    }
+
+    @Test
+    void vulnerabilitiesAreEnrichedWithKevAndEpss() throws IOException {
+        services.texts.clear();
+        services.documents.put("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+                MAPPER.readTree("{\"vulnerabilities\":[{\"cveID\":\"CVE-2024-3333\",\"dateAdded\":\"2024-02-03\","
+                        + "\"dueDate\":\"2024-02-24\",\"knownRansomwareCampaignUse\":\"Unknown\"}]}"));
+        services.documents.put("https://api.first.org/data/v1/epss?cve=CVE-2024-2222,CVE-2024-3333", MAPPER.readTree(
+                "{\"data\":[{\"cve\":\"CVE-2024-3333\",\"epss\":\"0.5\",\"percentile\":\"0.97\",\"date\":\"2026-12-10\"}]}"));
+
+        final ScanResult result = scan(ScanOptions.builder().build());
+
+        final VulnerabilityRecord exploited = find(result, "CVE-2024-3333");
+        assertThat(exploited.knownExploited().dateAdded()).isEqualTo("2024-02-03");
+        assertThat(exploited.epss().score()).isEqualTo(0.5);
+        final VulnerabilityRecord other = find(result, "CVE-2024-2222");
+        assertThat(other.knownExploited()).isNull();
+        assertThat(other.epss()).isNull();
+        assertThat(org.wildfly.cve.scanner.report.FindingsTable.lines(result)).anyMatch(l -> l.contains("CVE-2024-3333")
+                && l.contains("50.0%") && l.contains("yes"));
+    }
+
+    @Test
+    void exploitDataCanBeDisabled() {
+        scan(ScanOptions.builder().exploitData(false).build());
+        assertThat(services.requested).noneMatch(u -> u.contains("cisa.gov") || u.contains("first.org"));
+    }
+
+    private static final String NVD_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0?noRejected&cpeName="
+            + "cpe:2.3:a:acme:nested:1.0:*:*:*:*:*:*:*";
+
+    private String cpeMappings() throws IOException {
+        return Files.writeString(dir.resolve("cpe-mappings.yaml"),
+                "mappings:\n  \"com.acme:nested\": \"acme:nested\"\n  \"com.acme:upstream-lib\": \"acme:upstream\"\n")
+                .toString();
+    }
+
+    private void nvdAnswer(final String cve) throws IOException {
+        services.documents.put(NVD_URL, MAPPER.readTree("{\"vulnerabilities\":[{\"cve\":{\"id\":\"" + cve
+                + "\",\"vulnStatus\":\"Analyzed\",\"published\":\"2024-05-06T00:00:00.000\","
+                + "\"descriptions\":[{\"lang\":\"en\",\"value\":\"nested problem\"}],"
+                + "\"metrics\":{\"cvssMetricV31\":[{\"cvssData\":{\"vectorString\":"
+                + "\"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N\",\"baseScore\":7.5,\"baseSeverity\":\"HIGH\"}}]},"
+                + "\"weaknesses\":[{\"description\":[{\"lang\":\"en\",\"value\":\"CWE-200\"}]}]}}]}"));
+    }
+
+    @Test
+    void nvdFallbackIsOffByDefault() throws IOException {
+        nvdAnswer("CVE-2024-9999");
+        final ScanResult result = scan(ScanOptions.builder().cpeMappings(cpeMappings()).build());
+        assertThat(services.requested).noneMatch(u -> u.contains("nvd.nist.gov"));
+        assertThat(find(result, "CVE-2024-9999")).isNull();
+    }
+
+    @Test
+    void nvdFallbackOnlyAsksAboutComponentsOsvIsSilentFor() throws IOException {
+        nvdAnswer("CVE-2024-9999");
+        final ScanResult result = scan(
+                ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).exploitData(false).build());
+
+        // upstream-lib is mapped but OSV reported a vulnerability for it: NVD is not asked
+        assertThat(services.requested).filteredOn(u -> u.contains("nvd.nist.gov")).containsExactly(NVD_URL);
+        final VulnerabilityRecord found = find(result, "CVE-2024-9999");
+        assertThat(found.cpeMatched()).isTrue();
+        assertThat(found.source().name()).isEqualTo("NVD");
+        assertThat(found.description()).isEqualTo("nested problem");
+        assertThat(found.cwes()).containsExactly(200);
+        assertThat(found.ratings()).hasSize(1);
+        assertThat(found.affected()).extracting(a -> a.version()).containsExactly("1.0");
+        // OSV findings are not marked
+        assertThat(find(result, "CVE-2024-3333").cpeMatched()).isFalse();
+        assertThat(org.wildfly.cve.scanner.report.FindingsTable.lines(result))
+                .anyMatch(l -> l.startsWith("Lower confidence") && l.contains("CVE-2024-9999"));
+    }
+
+    @Test
+    void cpeMatchedFindingsAreMarkedInTheEnrichedSbom() throws IOException {
+        nvdAnswer("CVE-2024-9999");
+        final Path output = dir.resolve("out.json");
+        new CveScanner(ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).exploitData(false).build(),
+                services, ResponseCache.disabled()).scan(dir, output);
+        final JsonNode vulnerability = java.util.stream.StreamSupport
+                .stream(MAPPER.readTree(output.toFile()).path("vulnerabilities").spliterator(), false)
+                .filter(v -> "CVE-2024-9999".equals(v.path("id").asText())).findFirst().orElseThrow();
+        assertThat(vulnerability.path("properties").toString()).contains("wildfly-cve-scanner:detection")
+                .contains("nvd-cpe-match");
+    }
+
+    @Test
+    void suppressionsApplyToNvdFindings() throws IOException {
+        Files.writeString(sbom, Files.readString(sbom).replaceAll("(?s)\"metadata\": \\{.*?\\},\\s*\"components\"",
+                "\"components\""));
+        nvdAnswer("CVE-2024-9999");
+        final String rules = Files.writeString(dir.resolve("s.yaml"), """
+                suppressions:
+                - id: nested
+                  type: cve-triage
+                  match:
+                    package-url: ^pkg:maven/com\\.acme/nested@.*$
+                  suppress:
+                    cves:
+                    - CVE-2024-9999
+                """).toString();
+        final ScanResult result = scan(ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings())
+                .suppressions(rules).exploitData(false).build());
+        assertThat(find(result, "CVE-2024-9999")).isNull();
+    }
+
+    @Test
+    void unreachableNvdIsNotFatal() throws IOException {
+        services.failing.add("nvd.nist.gov");
+        final ScanResult result = scan(
+                ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).exploitData(false).build());
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+    }
+
+    @Test
     void failedLookupsAreSkipped() {
         services.failing.add("CVE-2024-2222");
         final ScanResult result = scan(ScanOptions.builder().build());
@@ -180,6 +367,7 @@ class CveScannerTest {
         final Map<String, JsonNode> documents = new HashMap<>();
         final List<String> failing = new ArrayList<>();
         final List<String> requested = new ArrayList<>();
+        final Map<String, String> texts = new HashMap<>();
 
         void osv(final String key, final String id) {
             osvIds.computeIfAbsent(key, k -> new ArrayList<>()).add(id);
@@ -219,6 +407,16 @@ class CveScannerTest {
                 throw new org.wildfly.cve.scanner.LookupException("HTTP 500 from " + url);
             }
             return Optional.ofNullable(documents.get(url));
+        }
+
+        @Override
+        public synchronized Optional<String> getText(final URI uri) {
+            final String url = uri.toString();
+            requested.add(url);
+            if (failing.stream().anyMatch(f -> url.toLowerCase().contains(f.toLowerCase()))) {
+                throw new org.wildfly.cve.scanner.LookupException("HTTP 500 from " + url);
+            }
+            return Optional.ofNullable(texts.get(url));
         }
 
         @Override

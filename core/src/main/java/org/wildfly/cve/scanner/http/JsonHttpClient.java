@@ -6,6 +6,7 @@
 package org.wildfly.cve.scanner.http;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.Optional;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,6 +23,25 @@ public interface JsonHttpClient {
      * @throws LookupException if the request failed
      */
     Optional<JsonNode> get(URI uri);
+
+    /**
+     * @param uri the resource, must be an HTTPS URI
+     * @param headers additional request headers, e.g. an API key
+     * @return the JSON document, empty if the resource does not exist (HTTP 404)
+     * @throws LookupException if the request failed
+     */
+    default Optional<JsonNode> get(final URI uri, final Map<String, String> headers) {
+        return get(uri);
+    }
+
+    /**
+     * @param uri the resource, must be an HTTPS URI
+     * @return the body of the resource as text, empty if the resource does not exist (HTTP 404)
+     * @throws LookupException if the request failed, or if the client cannot fetch text documents
+     */
+    default Optional<String> getText(final URI uri) {
+        throw new LookupException("Text documents are not supported by " + getClass().getName());
+    }
 
     /**
      * @param uri the resource, must be an HTTPS URI

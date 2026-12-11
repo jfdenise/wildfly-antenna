@@ -29,7 +29,11 @@ import org.wildfly.cve.scanner.model.VulnerabilityRecord;
  */
 public final class FindingsTable {
 
-    private static final String[] HEADERS = { "COMPONENT", "VERSION", "CVE", "SEVERITY", "FIXED IN", "ANALYSIS" };
+    private static final String[] HEADERS = { "COMPONENT", "VERSION", "CVE", "SEVERITY", "EPSS", "KEV", "FIXED IN",
+            "ANALYSIS" };
+    private static final int EPSS = 4;
+    private static final int KEV = 5;
+    private static final int ANALYSIS = 7;
     private static final String NONE = "-";
     private static final String ELLIPSIS = "...";
     private static final int GAP = 2;
@@ -41,7 +45,7 @@ public final class FindingsTable {
      * The narrowest width of each column. Only the component, version and fixed in columns are shrunk when the table is
      * too wide, the others keep their width, which is their minimum.
      */
-    private static final int[] MIN_WIDTHS = { 24, 14, -1, -1, 14, -1 };
+    private static final int[] MIN_WIDTHS = { 24, 14, -1, -1, -1, -1, 14, -1 };
 
     private FindingsTable() {
     }
@@ -60,7 +64,8 @@ public final class FindingsTable {
     /**
      * Renders the findings of a scan. The rows are sorted by component then by vulnerability. The analysis column is
      * only displayed when some components were checked against the Red Hat security data, as it is the only source of
-     * an analysis.
+     * an analysis. The {@code EPSS} (probability of exploitation in the next 30 days) and {@code KEV} (known to be
+     * exploited, from the CISA catalog) columns are only displayed when the scan found exploitation data.
      * <p>
      * When the table is wider than {@code maxWidth}, the component, version and fixed version columns are shrunk, the
      * widest first, and their values truncated with {@code ...}: a component keeps the end of its name (the artifact),
@@ -76,19 +81,27 @@ public final class FindingsTable {
         if (rows.isEmpty()) {
             return List.of("No vulnerability found in " + result.totalComponents() + " components.");
         }
-        final int columns = result.downstreamComponents() > 0 ? HEADERS.length : HEADERS.length - 1;
-        final String[] headers = Arrays.copyOf(HEADERS, columns);
+        final boolean exploitData = result.vulnerabilities().stream()
+                .anyMatch(v -> v.epss() != null || v.knownExploited() != null);
+        final int[] shown = java.util.stream.IntStream.range(0, HEADERS.length)
+                .filter(i -> (i != ANALYSIS || result.downstreamComponents() > 0)
+                        && (i != EPSS && i != KEV || exploitData))
+                .toArray();
+        final int columns = shown.length;
+        final String[] headers = Arrays.stream(shown).mapToObj(i -> HEADERS[i]).toArray(String[]::new);
         final int[] widths = new int[columns];
         for (int i = 0; i < columns; i++) {
             widths[i] = headers[i].length();
         }
-        final List<String[]> displayed = rows.stream().map(row -> Arrays.copyOf(row, columns)).toList();
+        final List<String[]> displayed = rows.stream()
+                .map(row -> Arrays.stream(shown).mapToObj(i -> row[i]).toArray(String[]::new)).toList();
         displayed.forEach(row -> {
             for (int i = 0; i < columns; i++) {
                 widths[i] = Math.max(widths[i], row[i].length());
             }
         });
-        shrink(widths, maxWidth);
+        final int[] minWidths = Arrays.stream(shown).map(i -> MIN_WIDTHS[i]).toArray();
+        shrink(widths, minWidths, maxWidth);
         final List<String> lines = new ArrayList<>();
         lines.add(format(headers, widths));
         lines.add(separator(widths));
@@ -97,6 +110,12 @@ public final class FindingsTable {
         final long components = rows.stream().map(r -> r[0] + ":" + r[1]).distinct().count();
         lines.add(result.vulnerabilities().size() + " vulnerabilities affecting " + components + " of "
                 + result.totalComponents() + " components.");
+        final List<String> cpeMatched = result.vulnerabilities().stream().filter(VulnerabilityRecord::cpeMatched)
+                .map(VulnerabilityRecord::id).sorted().toList();
+        if (!cpeMatched.isEmpty()) {
+            lines.add("Lower confidence, found by matching the CPE in NVD (OSV.dev reports nothing for these "
+                    + "components): " + String.join(", ", cpeMatched));
+        }
         return lines;
     }
 
@@ -109,12 +128,12 @@ public final class FindingsTable {
     }
 
     /** Narrows the widest shrinkable column, one character at a time, until the table fits. */
-    private static void shrink(final int[] widths, final int maxWidth) {
+    private static void shrink(final int[] widths, final int[] minWidths, final int maxWidth) {
         int total = Arrays.stream(widths).sum() + GAP * (widths.length - 1);
         while (total > maxWidth) {
             int widest = -1;
             for (int i = 0; i < widths.length; i++) {
-                if (MIN_WIDTHS[i] >= 0 && widths[i] > MIN_WIDTHS[i] && (widest < 0 || widths[i] > widths[widest])) {
+                if (minWidths[i] >= 0 && widths[i] > minWidths[i] && (widest < 0 || widths[i] > widths[widest])) {
                     widest = i;
                 }
             }
@@ -151,8 +170,8 @@ public final class FindingsTable {
                 final String name = component == null ? affected.bomRef() : component.displayName();
                 final String version = component == null ? affected.version() : component.version();
                 final String[] row = { name, version.isEmpty() ? NONE : version, vulnerability.id(),
-                        severity(vulnerability), affected.fixedVersion() == null ? NONE : affected.fixedVersion(),
-                        analysis(vulnerability) };
+                        severity(vulnerability), epss(vulnerability), kev(vulnerability),
+                        affected.fixedVersion() == null ? NONE : affected.fixedVersion(), analysis(vulnerability) };
                 if (seen.add(List.of(row))) {
                     rows.add(row);
                 }
@@ -170,6 +189,19 @@ public final class FindingsTable {
                 .min(Comparator.naturalOrder())
                 .map(s -> s.name().toLowerCase(Locale.ROOT))
                 .orElse(NONE);
+    }
+
+    /** The EPSS probability as a percentage. */
+    private static String epss(final VulnerabilityRecord vulnerability) {
+        if (vulnerability.epss() == null) {
+            return NONE;
+        }
+        final double percent = vulnerability.epss().score() * 100;
+        return percent < 0.1 ? "<0.1%" : String.format(Locale.ROOT, "%.1f%%", percent);
+    }
+
+    private static String kev(final VulnerabilityRecord vulnerability) {
+        return vulnerability.knownExploited() == null ? NONE : "yes";
     }
 
     private static String analysis(final VulnerabilityRecord vulnerability) {
