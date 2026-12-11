@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -60,10 +61,27 @@ class RedHatSecurityClientTest {
                 throw new LookupException("HTTP 500");
             }
             try {
-                return Optional.of(MAPPER.readTree("[{\"CVE\": \"CVE-2024-1\"}, {\"CVE\": \"CVE-2024-2\"}]"));
-            } catch (IOException e) {
-                throw new IllegalStateException(e);
+                if (uri.toString().contains("securitydata/cve.json?package=")) {
+                    return Optional.of(MAPPER.readTree("""
+                            [{"CVE": "CVE-2024-1111"}, {"CVE": "CVE-2024-2222"}]
+                            """));
+                }
+                return Optional.of(MAPPER.readTree("""
+                        {
+                          "vulnerabilities": [{
+                            "cve": "CVE-2024-1234",
+                            "notes": [{"category": "description", "text": "test"}]
+                          }]
+                        }
+                        """));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
             }
+        }
+
+        @Override
+        public Optional<String> getText(final URI uri) {
+            throw new UnsupportedOperationException();
         }
 
         @Override
@@ -77,24 +95,52 @@ class RedHatSecurityClientTest {
     }
 
     @Test
-    void recentPackageAnswerIsNotAskedAgain() {
+    void packageSearchAnswerIsNotAskedAgain() {
         final Http http = new Http();
         final ResponseCache cache = new DiskResponseCache(dir);
 
-        assertThat(client(http, cache).findCves("pkg")).containsExactly("CVE-2024-1", "CVE-2024-2");
-        assertThat(client(http, cache).findCves("pkg")).containsExactly("CVE-2024-1", "CVE-2024-2");
+        final Set<String> first = client(http, cache).findCves("pkg-a");
+        final Set<String> second = client(http, cache).findCves("pkg-a");
 
+        assertThat(first).containsExactly("CVE-2024-1111", "CVE-2024-2222");
+        assertThat(second).containsExactly("CVE-2024-1111", "CVE-2024-2222");
         assertThat(http.gets).isEqualTo(1);
     }
 
     @Test
-    void expiredPackageAnswerIsAskedAgain() throws IOException {
+    void expiredPackageSearchIsAskedAgain() throws IOException {
         final Http http = new Http();
         final ResponseCache cache = new DiskResponseCache(dir);
-        client(http, cache).findCves("pkg");
+        client(http, cache).findCves("pkg-a");
         CacheAges.age(dir, Duration.ofHours(25));
 
-        client(http, cache).findCves("pkg");
+        client(http, cache).findCves("pkg-a");
+
+        assertThat(http.gets).isEqualTo(2);
+    }
+
+    @Test
+    void vexDocumentIsNotAskedAgain() {
+        final Http http = new Http();
+        final ResponseCache cache = new DiskResponseCache(dir);
+
+        final Optional<VexDocument> first = client(http, cache).fetchVex("CVE-2024-1234");
+        final Optional<VexDocument> second = client(http, cache).fetchVex("CVE-2024-1234");
+
+        assertThat(first).isPresent();
+        assertThat(second).isPresent();
+        assertThat(first.get().cve()).isEqualTo("CVE-2024-1234");
+        assertThat(http.gets).isEqualTo(1);
+    }
+
+    @Test
+    void expiredVexDocumentIsAskedAgain() throws IOException {
+        final Http http = new Http();
+        final ResponseCache cache = new DiskResponseCache(dir);
+        client(http, cache).fetchVex("CVE-2024-1234");
+        CacheAges.age(dir, Duration.ofDays(8));
+
+        client(http, cache).fetchVex("CVE-2024-1234");
 
         assertThat(http.gets).isEqualTo(2);
     }
@@ -103,11 +149,13 @@ class RedHatSecurityClientTest {
     void failedRefreshUsesTheLastAnswerWithAWarning() throws IOException {
         final Http http = new Http();
         final ResponseCache cache = new DiskResponseCache(dir);
-        client(http, cache).findCves("pkg");
-        CacheAges.age(dir, Duration.ofHours(25));
+        client(http, cache).fetchVex("CVE-2024-1234");
+        CacheAges.age(dir, Duration.ofDays(8));
 
         http.failing = true;
-        assertThat(client(http, cache).findCves("pkg")).containsExactly("CVE-2024-1", "CVE-2024-2");
+        final Optional<VexDocument> doc = client(http, cache).fetchVex("CVE-2024-1234");
+        assertThat(doc).isPresent();
+        assertThat(doc.get().cve()).isEqualTo("CVE-2024-1234");
         assertThat(warnings).anyMatch(w -> w.contains("last copy"));
     }
 }

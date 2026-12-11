@@ -13,7 +13,7 @@ public enum CacheBucket {
     OSV_QUERY("osv"),
     /** OSV.dev vulnerability document. */
     OSV_VULNERABILITY("osv_vuln"),
-    /** Red Hat Security Data: CVEs of a package. */
+    /** Red Hat Security Data package search answer listing the CVEs of a package. */
     REDHAT_PACKAGE("rh_pkg"),
     /** Red Hat CSAF VEX document of a CVE. */
     CSAF_VEX("csaf_vex"),

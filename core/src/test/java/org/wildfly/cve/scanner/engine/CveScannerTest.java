@@ -60,7 +60,7 @@ class CveScannerTest {
         services.osvVulnerability("GHSA-aaaa", "CVE-2024-1111", "fixed by Red Hat");
         services.osvVulnerability("GHSA-bbbb", "CVE-2024-3333", "upstream problem");
         services.vex("CVE-2024-1111", vex("CVE-2024-1111", "fixed", "eap-8.1.z"));
-        // Red Hat tracks another CVE on the downstream library
+        // Red Hat tracks another CVE on the downstream library via package search
         services.packageCves("downstream-lib", "CVE-2024-2222");
         services.vex("CVE-2024-2222", vex("CVE-2024-2222", "known_affected", "eap-8.1.z"));
     }
@@ -192,7 +192,6 @@ class CveScannerTest {
 
     @Test
     void vulnerabilitiesAreEnrichedWithKevAndEpss() throws IOException {
-        services.texts.clear();
         services.documents.put("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
                 MAPPER.readTree("{\"vulnerabilities\":[{\"cveID\":\"CVE-2024-3333\",\"dateAdded\":\"2024-02-03\","
                         + "\"dueDate\":\"2024-02-24\",\"knownRansomwareCampaignUse\":\"Unknown\"}]}"));
@@ -221,7 +220,6 @@ class CveScannerTest {
 
     @Test
     void kevAndEpssAreEnabledIndependently() throws IOException {
-        services.texts.clear();
         services.documents.put("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
                 MAPPER.readTree("{\"vulnerabilities\":[{\"cveID\":\"CVE-2024-3333\",\"dateAdded\":\"2024-02-03\","
                         + "\"dueDate\":\"2024-02-24\",\"knownRansomwareCampaignUse\":\"Unknown\"}]}"));

@@ -14,11 +14,12 @@ import org.wildfly.cve.scanner.model.ProductCpe;
 /**
  * The relevant content of a Red Hat CSAF VEX document for one CVE.
  *
+ * @param cve the CVE identifier
  * @param entries the state of every product listed in the document
  * @param targetedPackages the lower case names of the packages the document is about
  * @param metadata the description, ratings and dates of the vulnerability
  */
-public record VexDocument(List<VexEntry> entries, Set<String> targetedPackages, VexMetadata metadata) {
+public record VexDocument(String cve, List<VexEntry> entries, Set<String> targetedPackages, VexMetadata metadata) {
 
     private static final String[] PRODUCT_PREFIXES = { "eap8-", "eap7-", "eap-", "jboss-" };
 

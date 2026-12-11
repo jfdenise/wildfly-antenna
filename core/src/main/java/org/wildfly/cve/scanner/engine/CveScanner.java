@@ -27,7 +27,6 @@ import org.wildfly.cve.scanner.http.JdkJsonHttpClient;
 import org.wildfly.cve.scanner.exploit.EpssClient;
 import org.wildfly.cve.scanner.exploit.KevClient;
 import org.wildfly.cve.scanner.http.JsonHttpClient;
-import org.wildfly.cve.scanner.model.Ecosystem;
 import org.wildfly.cve.scanner.model.EpssScore;
 import org.wildfly.cve.scanner.model.KnownExploited;
 import org.wildfly.cve.scanner.model.ProductCpe;
@@ -51,7 +50,7 @@ import org.wildfly.cve.scanner.suppression.SuppressionsSource;
  * Scans an SBOM for known vulnerabilities.
  * <p>
  * Every component is checked against OSV.dev. Components built by Red Hat (downstream components) are also checked
- * against the Red Hat security data of the product the SBOM describes, which is authoritative for them: it knows the
+ * against the Red Hat CSAF VEX data of the product the SBOM describes, which is authoritative for them: it knows the
  * backported fixes and the advisories.
  * <p>
  * Optionally (see {@link ScanOptions#nvdFallback()}), an upstream component OSV.dev reports nothing for is looked up
@@ -309,8 +308,8 @@ public final class CveScanner {
     private RedHatFindings lookUpRedHat(final List<ComponentScan> scans) {
         // Only downstream components have a Red Hat CPE, no CPE means nothing to ask Red Hat
         if (scans.stream().noneMatch(ComponentScan::isDownstream)) {
-            log.info("No Red Hat product CPE applies to the components, skipping Red Hat security data");
-            return new RedHatFindings(Map.of(), Map.of());
+            log.info("No Red Hat product CPE applies to the components, skipping Red Hat CSAF VEX data");
+            return new RedHatFindings(Map.of());
         }
         final Set<String> candidates = new TreeSet<>();
         final Set<String> packages = new TreeSet<>();
@@ -318,33 +317,21 @@ public final class CveScanner {
             if (!scan.isDownstream()) {
                 continue;
             }
+            packages.add(scan.component().name());
             for (OsvVulnerability vulnerability : scan.osvVulnerabilities()) {
                 if (vulnerability.id().startsWith("CVE-")) {
                     candidates.add(vulnerability.id());
                 }
                 candidates.addAll(vulnerability.cveAliases());
             }
-            if (scan.component().ecosystem() == Ecosystem.MAVEN && !scan.component().name().isEmpty()) {
-                packages.add(scan.component().name());
-            }
         }
 
-        final Map<String, List<String>> cvesByPackage = withoutEmpty(
-                lookups.run(packages, redHat::findCves, "Red Hat package", CacheBucket.REDHAT_PACKAGE, options.cacheMaxAge()));
-        cvesByPackage.values().forEach(candidates::addAll);
+        final Map<String, Set<String>> packageCves = lookups.run(packages, redHat::findCves, "Red Hat package",
+                CacheBucket.REDHAT_PACKAGE, options.cacheMaxAge());
+        packageCves.values().forEach(candidates::addAll);
 
         final Map<String, VexDocument> vexByCve = lookups.run(candidates, cve -> redHat.fetchVex(cve).orElse(null),
                 "Red Hat VEX document", CacheBucket.CSAF_VEX, options.documentMaxAge());
-        return new RedHatFindings(cvesByPackage, vexByCve);
-    }
-
-    private static Map<String, List<String>> withoutEmpty(final Map<String, List<String>> map) {
-        final Map<String, List<String>> result = new LinkedHashMap<>();
-        map.forEach((k, v) -> {
-            if (!v.isEmpty()) {
-                result.put(k, v);
-            }
-        });
-        return result;
+        return new RedHatFindings(vexByCve);
     }
 }

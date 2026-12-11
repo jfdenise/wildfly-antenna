@@ -67,7 +67,7 @@ public final class VexParser {
             });
             metadata = metadata(cve, document, vulnerability);
         }
-        return new VexDocument(List.copyOf(entries), Set.copyOf(targeted), metadata);
+        return new VexDocument(cve, List.copyOf(entries), Set.copyOf(targeted), metadata);
     }
 
     private static void collectProducts(final JsonNode branch, final Map<String, String> productCpes) {

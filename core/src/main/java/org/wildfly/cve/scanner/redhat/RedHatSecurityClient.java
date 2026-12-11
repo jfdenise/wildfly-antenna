@@ -9,12 +9,12 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.cache.CacheBucket;
 import org.wildfly.cve.scanner.cache.CachedFetch;
@@ -23,7 +23,7 @@ import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.util.Json;
 
 /**
- * Client for the Red Hat security data: the CVEs affecting a package, and the CSAF VEX document of a CVE.
+ * Client for the Red Hat security data: the package search of the legacy API and the CSAF 2.0 VEX document of a CVE.
  */
 public final class RedHatSecurityClient {
 
@@ -40,7 +40,7 @@ public final class RedHatSecurityClient {
      * @param http the client reaching the Red Hat security data
      * @param cache the cache of the answers
      * @param log the log
-     * @param packageMaxAge how long the CVEs of a package are used before Red Hat is asked again
+     * @param packageMaxAge how long a package search is used before Red Hat is asked again
      * @param documentMaxAge how long a VEX document is used before it is downloaded again
      */
     public RedHatSecurityClient(final JsonHttpClient http, final ResponseCache cache, final ScanLog log,
@@ -53,27 +53,25 @@ public final class RedHatSecurityClient {
     }
 
     /**
-     * Searches the CVEs Red Hat tracks for a package.
+     * Finds the CVEs known to Red Hat for a package.
      *
-     * @param packageName the package name
-     * @return the CVE ids, possibly empty
+     * @param packageName the name of the package (the artifact id for Maven)
+     * @return the CVE IDs
      * @throws org.wildfly.cve.scanner.LookupException if the request fails
      */
-    public List<String> findCves(final String packageName) {
-        return CachedFetch.get(cache, CacheBucket.REDHAT_PACKAGE, packageName, packageMaxAge, log,
-                () -> Optional.of(downloadCves(packageName))).map(RedHatSecurityClient::strings).orElse(List.of());
-    }
-
-    private JsonNode downloadCves(final String packageName) {
-        final URI uri = URI.create(PACKAGE_SEARCH + URLEncoder.encode(packageName, StandardCharsets.UTF_8));
-        final var array = JsonNodeFactory.instance.arrayNode();
-        http.get(uri).ifPresent(answer -> answer.forEach(item -> {
-            final String cve = Json.text(item, "CVE");
-            if (!cve.isEmpty()) {
-                array.add(cve);
+    public Set<String> findCves(final String packageName) {
+        final Optional<JsonNode> cached = CachedFetch.get(cache, CacheBucket.REDHAT_PACKAGE, packageName, packageMaxAge,
+                log, () -> http.get(URI.create(PACKAGE_SEARCH + URLEncoder.encode(packageName, StandardCharsets.UTF_8))));
+        final Set<String> cves = new TreeSet<>();
+        if (cached.isPresent()) {
+            for (JsonNode item : cached.get()) {
+                final String cve = Json.text(item, "CVE");
+                if (!cve.isEmpty()) {
+                    cves.add(cve);
+                }
             }
-        }));
-        return array;
+        }
+        return cves;
     }
 
     /**
@@ -93,13 +91,7 @@ public final class RedHatSecurityClient {
         if (parts.length < 3) {
             return Optional.empty();
         }
-        final URI uri = URI.create(VEX_FEED + parts[1] + "/" + cve.toLowerCase(java.util.Locale.ROOT) + ".json");
+        final URI uri = URI.create(VEX_FEED + parts[1] + "/" + cve.toLowerCase(Locale.ROOT) + ".json");
         return http.get(uri);
-    }
-
-    private static List<String> strings(final JsonNode array) {
-        final List<String> values = new ArrayList<>();
-        array.forEach(v -> values.add(v.asText()));
-        return values;
     }
 }
