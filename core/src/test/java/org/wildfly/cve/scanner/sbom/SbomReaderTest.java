@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,6 +37,14 @@ class SbomReaderTest {
         assertThat(sbom.components()).extracting(SbomComponent::name)
                 .containsExactly("downstream-lib", "upstream-lib", "nested");
         assertThat(sbom.components()).extracting(SbomComponent::ecosystem).containsOnly(Ecosystem.MAVEN);
+    }
+
+    @Test
+    void nestedComponentsKnowTheComponentTheyAreNestedIn() throws IOException {
+        final List<SbomComponent> components = read().components();
+        assertThat(components).extracting(SbomComponent::shadedIn).containsExactly("", "", "com.acme:upstream-lib");
+        assertThat(components.get(0).shaded()).isFalse();
+        assertThat(components.get(2).shaded()).isTrue();
     }
 
     @Test

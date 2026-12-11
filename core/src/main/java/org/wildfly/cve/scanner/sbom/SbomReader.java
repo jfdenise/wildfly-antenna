@@ -86,7 +86,7 @@ public final class SbomReader {
      */
     public static ScannedSbom read(final Bom bom) {
         final List<SbomComponent> components = new ArrayList<>();
-        collect(bom.getComponents(), "", components);
+        collect(bom.getComponents(), "", "", components);
 
         final List<SbomComponent> frameworks = new ArrayList<>();
         if (bom.getComponents() != null) {
@@ -102,18 +102,25 @@ public final class SbomReader {
         return new ScannedSbom(bom, List.copyOf(components), new ProductCpes(declared));
     }
 
-    private static void collect(final List<Component> source, final String parentLocation, final List<SbomComponent> target) {
+    private static void collect(final List<Component> source, final String parentLocation, final String parentName,
+            final List<SbomComponent> target) {
         if (source == null) {
             return;
         }
         for (Component component : source) {
-            final SbomComponent converted = toComponent(component, parentLocation);
+            final SbomComponent converted = toComponent(component, parentLocation, parentName);
             target.add(converted);
-            collect(component.getComponents(), converted.location(), target);
+            collect(component.getComponents(), converted.location(),
+                    converted.displayName().isEmpty() ? converted.bomRef() : converted.displayName(), target);
         }
     }
 
     private static SbomComponent toComponent(final Component component, final String parentLocation) {
+        return toComponent(component, parentLocation, "");
+    }
+
+    private static SbomComponent toComponent(final Component component, final String parentLocation,
+            final String parentName) {
         String group = nonNull(component.getGroup());
         String name = nonNull(component.getName());
         String version = nonNull(component.getVersion());
@@ -135,7 +142,7 @@ public final class SbomReader {
             bomRef = notEmpty(purl) ? purl : name;
         }
         return new SbomComponent(bomRef, group, name, version, purl, nonNull(component.getCpe()), ecosystem,
-                location(component, parentLocation));
+                location(component, parentLocation), parentName);
     }
 
     private static String location(final Component component, final String parentLocation) {

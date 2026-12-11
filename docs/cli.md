@@ -175,15 +175,33 @@ The file is CycloneDX JSON. Its content is described in the [specification](spec
 ### Findings table
 
 ```
-COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
+COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
 ```
 
+- `SHADED IN` appears when a vulnerable component is nested in another one, as the libraries a client jar bundles
+  or the npm packages of a web console. It names the component it is nested in, and is `-` for a component of the top
+  level. The same library can be both at the top level and shaded in another component: both are listed, as updating
+  the top level library does not update the copy.
 - `EPSS` appears with `--epss` and `KEV` with `--kev`, when data was found. `EPSS` is the probability of
   exploitation, as a percentage.
 - `ANALYSIS` appears when the SBOM has Red Hat built components. It is the Red Hat assessment: `resolved`,
   `not_affected` or `in_triage`.
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains
   that these were matched by CPE and not by exact package and version.
+
+Below the table, a summary in the style of `osv-scanner`: the packages affected (a package is counted once, whatever
+its copies, shaded or not), the vulnerabilities by severity, and how many vulnerabilities have a fixed
+version. The severity of a vulnerability is its highest rating.
+
+```
+Total 5 packages affected by 7 known vulnerabilities (0 Critical, 1 High, 6 Medium, 0 Low, 0 Unknown).
+4 vulnerabilities can be fixed.
+```
+
+On a terminal the output is colored: the header is bold, and the severity is red (critical in bold, high), yellow
+(medium) or cyan (low). The `ANALYSIS` is green when `resolved` or `not_affected` and yellow when `in_triage`, `KEV`
+is bold red, and the component a copy is shaded in is magenta. The counts of the summary take the color of their
+severity. There is no color when the output is redirected to a file or a pipe, or when `NO_COLOR` is set.
 
 ### Exit codes
 

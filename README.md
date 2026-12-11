@@ -1,20 +1,64 @@
 # wildfly-antenna
 
-Scans the CycloneDX SBOM of a WildFly or JBoss EAP distribution and writes it enriched with the known vulnerabilities of
-its components. The input can be an SBOM, a compressed SBOM, an installation directory or a bootable JAR.
+Scans a WildFly or JBoss EAP distribution for known vulnerabilities, and writes its CycloneDX SBOM enriched with them.
 
-It can also scan WildFly channel manifests, given by their Maven coordinates (`--manifest`): the streams of the
-manifest, and of the manifests it requires, are scanned and the findings are displayed. No SBOM is written.
+## It knows how WildFly is packaged
 
-Upstream components are matched on exact package and version through OSV.dev. Red Hat built components (JBoss EAP) are
-settled with Red Hat CSAF VEX data. The WildFly triage suppressions are applied to WildFly only. CISA KEV and FIRST EPSS
-can optionally add exploit data (`--kev`, `--epss`), and an optional NVD fallback covers what OSV does not know.
+`wildfly-antenna` is not a generic SBOM scanner. It understands how WildFly and JBoss EAP are delivered, so it finds
+the SBOM where WildFly puts it, and it sees the libraries a generic scanner overlooks.
+
+**Inputs.** Give it whatever you have; it locates the SBOM itself:
+
+| Input | What it does |
+|---|---|
+| SBOM file (`sbom.cdx.json`) | Reads it. |
+| Compressed SBOM (`sbom.cdx.json.gz`) | Detected by its content, not only its name. |
+| Installation directory | Reads the `sbom.cdx.json` (or `.gz`) at the root of the server. |
+| Bootable JAR | Reads the SBOM embedded in `META-INF/sbom/`. |
+| Channel manifest (`--manifest`) | Resolves the WildFly manifest from Maven, `org.wildfly.channels:wildfly:42.0.1.Final` or just `org.wildfly.channels:wildfly` for the latest final version. The manifests it `requires` (`wildfly-ee`) are followed. No SBOM is written. |
+
+**Upstream and downstream.** WildFly (community) and JBoss EAP (Red Hat built) are told apart per component. Upstream
+components are matched through OSV.dev, Red Hat built ones through Red Hat CSAF VEX data, and the WildFly triage
+suppressions apply to WildFly only. The product CPE of an EAP or EAP XP SBOM is taken from the SBOM itself.
+
+**Shaded and nested artifacts.** A WildFly server ships the same library several times: as a module, and shaded or
+bundled in other artifacts. For example:
+
+- `jboss-client` (and `jboss-cli-client`) bundle copies of their dependencies, such as `undertow-core`;
+- `hal-console` (`org.jboss.hal:hal-console`), the management console, embeds npm packages such as `bootstrap`,
+  `moment` and `uuid`.
+
+Every nested component is scanned, and each shaded copy is reported with the artifact it is shaded in, see
+[Shaded components](#shaded-components) below.
+
+Matching is on exact package and version. CISA KEV and FIRST EPSS can optionally add exploit data (`--kev`, `--epss`),
+and an optional NVD fallback covers what OSV does not know. On a terminal the findings are colored by severity.
 
 ```bash
 mvn -q install
 java -jar cli/target/wildfly-antenna.jar bootable-server.jar
 java -jar cli/target/wildfly-antenna.jar --manifest org.wildfly.channels:wildfly
 ```
+
+## Shaded components
+
+A distribution rarely contains a library only once. Client jars (`jboss-client`, `jboss-cli-client`) bundle shaded
+copies of their dependencies, and the web console embeds npm packages. A scanner that looks at the top level only, or
+that merges identical coordinates, reports a library as fixed while a vulnerable copy remains inside another component.
+
+`wildfly-antenna` scans every nested component and **lists each shaded copy as its own row**, with the component it is
+shaded in (illustrative output):
+
+```
+COMPONENT                      VERSION      SHADED IN                 CVE             SEVERITY  FIXED IN
+io.undertow:undertow-core      2.4.4.Final  -                         CVE-2026-XXXXX  high      2.4.5.Final
+io.undertow:undertow-core      2.4.4.Final  jboss-client              CVE-2026-XXXXX  high      2.4.5.Final
+bootstrap                      3.4.1        org.jboss.hal:hal-console CVE-2026-XXXXX  medium    3.4.2
+```
+
+Upgrading the top level library does not fix the shaded copy: both rows must be addressed, by rebuilding the component
+that embeds it. The `SHADED IN` column appears only when a vulnerable component is nested. See the
+[findings table](docs/cli.md#findings-table) and the [specification](docs/specification.md#shaded-components).
 
 - [Command line](docs/cli.md)
 - [Specification](docs/specification.md): sources and strategy, upstream and downstream

@@ -89,8 +89,9 @@ flowchart TD
 
 `CveScanner.scan(ScannedSbom)` runs these steps in order:
 
-1. **Read.** `SbomReader` flattens the nested components, completes missing group, name and version from the purl, and
-   reads the product CPEs (the root component CPE and the `framework` components).
+1. **Read.** `SbomReader` flattens the nested components, recording for each the component it is nested in
+   (`SbomComponent.shadedIn`, shown as `SHADED IN` in the table), completes missing group, name and version from the
+   purl, and reads the product CPEs (the root component CPE and the `framework` components).
 2. **Classify.** `ProductCpes.resolve(component)` returns a Red Hat CPE for a downstream component and nothing for an
    upstream one.
 3. **OSV lookup (all components).** One batch query for all distinct packages, then one request per distinct

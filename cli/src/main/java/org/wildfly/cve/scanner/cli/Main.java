@@ -136,7 +136,7 @@ public final class Main implements Callable<Integer> {
             }
             System.err.println("Scanned " + result.totalComponents() + " streams: " + result.vulnerabilities().size()
                     + " vulnerabilities affecting " + result.affectedComponents().size() + " streams");
-            FindingsTable.lines(result, width).forEach(System.out::println);
+            FindingsTable.lines(result, width, color()).forEach(System.out::println);
             return 0;
         }
         final Path target;
@@ -156,8 +156,13 @@ public final class Main implements Callable<Integer> {
         System.err.println("Scanned " + result.totalComponents() + " components: " + result.vulnerabilities().size()
                 + " vulnerabilities affecting " + result.affectedComponents().size() + " components");
         System.err.println("Enriched SBOM written to " + target);
-        FindingsTable.lines(result, width).forEach(System.out::println);
+        FindingsTable.lines(result, width, color()).forEach(System.out::println);
         return 0;
+    }
+
+    /** Colors the findings on a terminal only: not when redirected, and not with NO_COLOR, see picocli's AUTO. */
+    private static boolean color() {
+        return CommandLine.Help.Ansi.AUTO.enabled();
     }
 
     private ScanOptions scanOptions() {

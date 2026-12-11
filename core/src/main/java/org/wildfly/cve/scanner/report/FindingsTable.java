@@ -25,17 +25,29 @@ import org.wildfly.cve.scanner.model.VulnerabilityRecord;
 
 /**
  * Renders the findings of a scan as a plain text table, one row per vulnerable component and vulnerability. A component
- * present several times in the SBOM is listed once.
+ * present several times in the SBOM is listed once, except a copy nested in another component (shaded or bundled into
+ * it), which has its own row naming the component it is nested in.
  */
 public final class FindingsTable {
 
-    private static final String[] HEADERS = { "COMPONENT", "VERSION", "CVE", "SEVERITY", "EPSS", "KEV", "FIXED IN",
-            "ANALYSIS" };
-    private static final int EPSS = 4;
-    private static final int KEV = 5;
-    private static final int ANALYSIS = 7;
+    private static final String[] HEADERS = { "COMPONENT", "VERSION", "SHADED IN", "CVE", "SEVERITY", "EPSS", "KEV",
+            "FIXED IN", "ANALYSIS" };
+    private static final int SHADED = 2;
+    private static final int CVE = 3;
+    private static final int SEVERITY = 4;
+    private static final int EPSS = 5;
+    private static final int KEV = 6;
+    private static final int ANALYSIS = 8;
     private static final String NONE = "-";
     private static final String ELLIPSIS = "...";
+    private static final String ESC = "\u001b";
+    private static final String BOLD = "1";
+    private static final String RED = "31";
+    private static final String RED_BOLD = "1;31";
+    private static final String GREEN = "32";
+    private static final String YELLOW = "33";
+    private static final String MAGENTA = "35";
+    private static final String CYAN = "36";
     private static final int GAP = 2;
 
     /** The width of the table when none is given. */
@@ -45,7 +57,7 @@ public final class FindingsTable {
      * The narrowest width of each column. Only the component, version and fixed in columns are shrunk when the table is
      * too wide, the others keep their width, which is their minimum.
      */
-    private static final int[] MIN_WIDTHS = { 24, 14, -1, -1, -1, -1, 14, -1 };
+    private static final int[] MIN_WIDTHS = { 24, 14, 14, -1, -1, -1, -1, 14, -1 };
 
     private FindingsTable() {
     }
@@ -62,30 +74,49 @@ public final class FindingsTable {
     }
 
     /**
+     * Renders the findings of a scan without colors, see {@link #lines(ScanResult, int, boolean)}.
+     *
+     * @param result the result of the scan
+     * @param maxWidth the width the table should not exceed
+     * @return the lines of the table
+     */
+    public static List<String> lines(final ScanResult result, final int maxWidth) {
+        return lines(result, maxWidth, false);
+    }
+
+    /**
      * Renders the findings of a scan. The rows are sorted by component then by vulnerability. The analysis column is
      * only displayed when some components were checked against the Red Hat security data, as it is the only source of
      * an analysis. The {@code EPSS} (probability of exploitation in the next 30 days) and {@code KEV} (known to be
-     * exploited, from the CISA catalog) columns are each only displayed when the scan found their data.
+     * exploited, from the CISA catalog) columns are each only displayed when the scan found their data. The
+     * {@code SHADED IN} column is only displayed when a vulnerable component is nested in another one (shaded or bundled
+     * into it): it names that component, and is {@code -} for a component of the top level.
      * <p>
      * When the table is wider than {@code maxWidth}, the component, version and fixed version columns are shrunk, the
      * widest first, and their values truncated with {@code ...}: a component keeps the end of its name (the artifact),
      * a version keeps its beginning. The table can still be wider than {@code maxWidth} if the other columns do not
      * leave enough room.
      *
+     * With {@code color}, the header is bold, and the severity, the analysis, the known exploited flag, the component a
+     * copy is shaded in and the counts of the summary are colored with ANSI escape sequences. The padding of the columns
+     * is computed on the text only, so the columns stay aligned.
+     *
      * @param result the result of the scan
      * @param maxWidth the width the table should not exceed
+     * @param color whether to color the output
      * @return the lines of the table, a single line stating that nothing was found if there is no vulnerability
      */
-    public static List<String> lines(final ScanResult result, final int maxWidth) {
+    public static List<String> lines(final ScanResult result, final int maxWidth, final boolean color) {
         final List<String[]> rows = rows(result);
         if (rows.isEmpty()) {
             return List.of("No vulnerability found in " + result.totalComponents() + " components.");
         }
         final boolean hasEpss = result.vulnerabilities().stream().anyMatch(v -> v.epss() != null);
         final boolean hasKev = result.vulnerabilities().stream().anyMatch(v -> v.knownExploited() != null);
+        final boolean hasShaded = rows.stream().anyMatch(r -> !r[SHADED].equals(NONE));
         final int[] shown = java.util.stream.IntStream.range(0, HEADERS.length)
                 .filter(i -> (i != ANALYSIS || result.downstreamComponents() > 0)
-                        && (i != EPSS || hasEpss) && (i != KEV || hasKev))
+                        && (i != EPSS || hasEpss) && (i != KEV || hasKev) && (i != SHADED || hasShaded))
                 .toArray();
         final int columns = shown.length;
         final String[] headers = Arrays.stream(shown).mapToObj(i -> HEADERS[i]).toArray(String[]::new);
@@ -103,13 +134,13 @@ public final class FindingsTable {
         final int[] minWidths = Arrays.stream(shown).map(i -> MIN_WIDTHS[i]).toArray();
         shrink(widths, minWidths, maxWidth);
         final List<String> lines = new ArrayList<>();
-        lines.add(format(headers, widths));
+        final String[] headerStyles = new String[columns];
+        Arrays.fill(headerStyles, BOLD);
+        lines.add(format(headers, widths, color ? headerStyles : null));
         lines.add(separator(widths));
-        displayed.forEach(row -> lines.add(format(fit(row, widths), widths)));
+        displayed.forEach(row -> lines.add(format(fit(row, widths), widths, color ? styles(shown, row) : null)));
         lines.add("");
-        final long components = rows.stream().map(r -> r[0] + ":" + r[1]).distinct().count();
-        lines.add(result.vulnerabilities().size() + " vulnerabilities affecting " + components + " of "
-                + result.totalComponents() + " components.");
+        lines.addAll(summary(result, rows, color));
         final List<String> cpeMatched = result.vulnerabilities().stream().filter(VulnerabilityRecord::cpeMatched)
                 .map(VulnerabilityRecord::id).sorted().toList();
         if (!cpeMatched.isEmpty()) {
@@ -117,6 +148,47 @@ public final class FindingsTable {
                     + "components): " + String.join(", ", cpeMatched));
         }
         return lines;
+    }
+
+    /**
+     * The summary, in the style of osv-scanner: the packages (distinct name and version, a copy shaded in another
+     * component is not counted again), the vulnerabilities by severity, and how many vulnerabilities have a fixed
+     * version.
+     */
+    private static List<String> summary(final ScanResult result, final List<String[]> rows, final boolean color) {
+        final long packages = rows.stream().map(r -> r[0] + ":" + r[1]).distinct().count();
+        final List<VulnerabilityRecord> vulnerabilities = result.vulnerabilities();
+        final Map<Severity, Long> bySeverity = vulnerabilities.stream()
+                .collect(Collectors.groupingBy(FindingsTable::highestSeverity, Collectors.counting()));
+        final long unknown = bySeverity.entrySet().stream()
+                .filter(e -> e.getKey() != Severity.CRITICAL && e.getKey() != Severity.HIGH
+                        && e.getKey() != Severity.MEDIUM && e.getKey() != Severity.LOW)
+                .mapToLong(Map.Entry::getValue).sum();
+        final long fixable = vulnerabilities.stream()
+                .filter(v -> v.affected().stream().anyMatch(a -> a.fixedVersion() != null)).count();
+        return List.of(
+                "Total " + plural(packages, "package", "packages") + " affected by "
+                        + plural(vulnerabilities.size(), "known vulnerability", "known vulnerabilities") + " ("
+                        + count(bySeverity.getOrDefault(Severity.CRITICAL, 0L), "Critical", severityStyle(Severity.CRITICAL),
+                                color)
+                        + ", " + count(bySeverity.getOrDefault(Severity.HIGH, 0L), "High",
+                                severityStyle(Severity.HIGH), color)
+                        + ", " + count(bySeverity.getOrDefault(Severity.MEDIUM, 0L), "Medium",
+                                severityStyle(Severity.MEDIUM), color)
+                        + ", " + count(bySeverity.getOrDefault(Severity.LOW, 0L), "Low", severityStyle(Severity.LOW),
+                                color)
+                        + ", " + unknown + " Unknown).",
+                plural(fixable, "vulnerability", "vulnerabilities") + " can be fixed.");
+    }
+
+    /** A count and its label, colored when there is something to count. */
+    private static String count(final long count, final String label, final String style, final boolean color) {
+        final String text = count + " " + label;
+        return color && count > 0 ? paint(text, style) : text;
+    }
+
+    private static String plural(final long count, final String singular, final String plural) {
+        return count + " " + (count == 1 ? singular : plural);
     }
 
     /**
@@ -161,7 +233,9 @@ public final class FindingsTable {
     private static List<String[]> rows(final ScanResult result) {
         final Map<String, SbomComponent> components = result.affectedComponents().stream()
                 .collect(Collectors.toMap(SbomComponent::bomRef, Function.identity(), (a, b) -> a));
-        // The same component can be present several times, e.g. a module of the server and a copy of it
+        // The same component can be present several times, e.g. a module of the server and a copy of it. The rows
+        // are the same, so it is listed once, but not a copy nested in another component: that one is another finding
+        // as fixing the component does not fix the copy.
         final Set<List<String>> seen = new HashSet<>();
         final List<String[]> rows = new ArrayList<>();
         for (VulnerabilityRecord vulnerability : result.vulnerabilities()) {
@@ -169,7 +243,8 @@ public final class FindingsTable {
                 final SbomComponent component = components.get(affected.bomRef());
                 final String name = component == null ? affected.bomRef() : component.displayName();
                 final String version = component == null ? affected.version() : component.version();
-                final String[] row = { name, version.isEmpty() ? NONE : version, vulnerability.id(),
+                final String shadedIn = component == null || !component.shaded() ? NONE : component.shadedIn();
+                final String[] row = { name, version.isEmpty() ? NONE : version, shadedIn, vulnerability.id(),
                         severity(vulnerability), epss(vulnerability), kev(vulnerability),
                         affected.fixedVersion() == null ? NONE : affected.fixedVersion(), analysis(vulnerability) };
                 if (seen.add(List.of(row))) {
@@ -177,18 +252,24 @@ public final class FindingsTable {
                 }
             }
         }
-        rows.sort(Comparator.<String[], String> comparing(r -> r[0]).thenComparing(r -> r[1]).thenComparing(r -> r[2]));
+        // The component first, then the top level copy before the ones nested in another component
+        rows.sort(Comparator.<String[], String> comparing(r -> r[0]).thenComparing(r -> r[1])
+                .thenComparing(r -> r[CVE]).thenComparing(r -> r[SHADED].equals(NONE) ? "" : r[SHADED]));
         return rows;
     }
 
-    /** The most severe rating of the vulnerability. */
-    private static String severity(final VulnerabilityRecord vulnerability) {
+    /** The most severe rating of the vulnerability, {@link Severity#UNKNOWN} if it has none. */
+    private static Severity highestSeverity(final VulnerabilityRecord vulnerability) {
         return vulnerability.ratings().stream()
                 .map(SeverityRating::severity)
                 .filter(s -> s != Severity.UNKNOWN)
                 .min(Comparator.naturalOrder())
-                .map(s -> s.name().toLowerCase(Locale.ROOT))
-                .orElse(NONE);
+                .orElse(Severity.UNKNOWN);
+    }
+
+    private static String severity(final VulnerabilityRecord vulnerability) {
+        final Severity severity = highestSeverity(vulnerability);
+        return severity == Severity.UNKNOWN ? NONE : severity.name().toLowerCase(Locale.ROOT);
     }
 
     /** The EPSS probability as a percentage. */
@@ -209,13 +290,62 @@ public final class FindingsTable {
                 : vulnerability.analysis().state().name().toLowerCase(Locale.ROOT);
     }
 
-    private static String format(final String[] cells, final int[] widths) {
+    /** The styles of the cells of a row, {@code null} for a cell with none. */
+    private static String[] styles(final int[] shown, final String[] row) {
+        final String[] styles = new String[shown.length];
+        for (int i = 0; i < shown.length; i++) {
+            final String value = row[i];
+            if (shown[i] == SEVERITY) {
+                styles[i] = severityStyle(Severity.fromLabel(value));
+            } else if (shown[i] == KEV && !value.equals(NONE)) {
+                styles[i] = RED_BOLD;
+            } else if (shown[i] == SHADED && !value.equals(NONE)) {
+                styles[i] = MAGENTA;
+            } else if (shown[i] == ANALYSIS) {
+                styles[i] = analysisStyle(value);
+            }
+        }
+        return styles;
+    }
+
+    private static String severityStyle(final Severity severity) {
+        switch (severity) {
+            case CRITICAL:
+                return RED_BOLD;
+            case HIGH:
+                return RED;
+            case MEDIUM:
+                return YELLOW;
+            case LOW:
+                return CYAN;
+            default:
+                return null;
+        }
+    }
+
+    private static String analysisStyle(final String state) {
+        switch (state) {
+            case "resolved":
+            case "not_affected":
+                return GREEN;
+            case "in_triage":
+                return YELLOW;
+            default:
+                return null;
+        }
+    }
+
+    private static String paint(final String text, final String style) {
+        return ESC + "[" + style + "m" + text + ESC + "[0m";
+    }
+
+    private static String format(final String[] cells, final int[] widths, final String[] styles) {
         final StringBuilder line = new StringBuilder();
         for (int i = 0; i < cells.length; i++) {
             if (i > 0) {
                 line.append(" ".repeat(GAP));
             }
-            line.append(cells[i]);
+            line.append(styles == null || styles[i] == null ? cells[i] : paint(cells[i], styles[i]));
             if (i < cells.length - 1) {
                 line.append(" ".repeat(widths[i] - cells[i].length()));
             }

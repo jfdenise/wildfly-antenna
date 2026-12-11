@@ -54,7 +54,9 @@ class FindingsTableTest {
                 "2.4.5.Final", "in_triage");
         assertThat(lines.get(0)).contains("FIXED IN");
         assertThat(lines.get(4)).startsWith("moment").contains("2.30.1", "CVE-2026-17495");
-        assertThat(lines).last().isEqualTo("2 vulnerabilities affecting 2 of 10 components.");
+        assertThat(lines).containsSubsequence(
+                "Total 2 packages affected by 2 known vulnerabilities (1 Critical, 0 High, 0 Medium, 0 Low, 1 Unknown).",
+                "1 vulnerability can be fixed.");
         // columns are aligned
         assertThat(lines.get(2).indexOf("2.4.4.Final")).isEqualTo(lines.get(4).indexOf("2.30.1"));
     }
@@ -88,7 +90,8 @@ class FindingsTableTest {
 
         assertThat(wide.get(2)).contains("com.fasterxml.jackson.core:jackson-databind", "2.18.11.redhat-00001",
                 "2.18.11.redhat-00003");
-        assertThat(narrow).allSatisfy(line -> assertThat(line.length()).isLessThanOrEqualTo(100));
+        // the width applies to the table, not to the summary below it
+        assertThat(narrow.subList(0, 3)).allSatisfy(line -> assertThat(line.length()).isLessThanOrEqualTo(100));
         // the artifact, the CVE and the analysis stay readable
         assertThat(narrow.get(2)).contains("jackson-databind", "CVE-2026-54512", "resolved").contains("...");
         assertThat(narrow.get(2)).doesNotContain("com.fasterxml");
@@ -107,8 +110,65 @@ class FindingsTableTest {
 
         final List<String> lines = FindingsTable.lines(result);
 
-        assertThat(lines).hasSize(5);
-        assertThat(lines).last().isEqualTo("1 vulnerabilities affecting 1 of 10 components.");
+        assertThat(lines).hasSize(6);
+        assertThat(lines).last().isEqualTo("0 vulnerabilities can be fixed.");
+        assertThat(lines).anyMatch(line -> line.startsWith("Total 1 package affected by 1 known vulnerability ("));
+    }
+
+    @Test
+    void keepsAndHighlightsACopyShadedInAnotherComponent() {
+        final SbomComponent top = component("a", "io.undertow", "undertow-core", "2.4.4.Final");
+        final SbomComponent shaded = new SbomComponent("a#2", "io.undertow", "undertow-core", "2.4.4.Final", "", "",
+                Ecosystem.MAVEN, "", "jboss-client");
+        final VulnerabilityRecord vulnerability = new VulnerabilityRecord("CVE-2026-3260",
+                SourceRef.redHat("CVE-2026-3260"))
+                .addAffected(new AffectedComponent("a", "2.4.4.Final"))
+                .addAffected(new AffectedComponent("a#2", "2.4.4.Final"));
+        final ScanResult result = new ScanResult(10, 0, List.of(vulnerability), List.of(top, shaded));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        assertThat(lines.get(0)).contains("SHADED IN");
+        // the top level copy first, then the shaded one
+        assertThat(lines.get(2)).startsWith("io.undertow:undertow-core").doesNotContain("jboss-client");
+        assertThat(lines.get(3)).startsWith("io.undertow:undertow-core").contains("jboss-client", "CVE-2026-3260");
+        assertThat(lines.get(2).indexOf("CVE-2026-3260")).isEqualTo(lines.get(3).indexOf("CVE-2026-3260"));
+        // the shaded copy is a second row but the same package
+        assertThat(lines).anyMatch(line -> line.startsWith("Total 1 package affected by 1 known vulnerability ("));
+    }
+
+    @Test
+    void hidesTheShadedColumnWhenNothingIsShaded() {
+        final SbomComponent moment = component("b", "", "moment", "2.30.1");
+        final VulnerabilityRecord vulnerability = new VulnerabilityRecord("CVE-2026-17495",
+                SourceRef.redHat("CVE-2026-17495"))
+                .addAffected(new AffectedComponent("b", "2.30.1"));
+        final ScanResult result = new ScanResult(10, 0, List.of(vulnerability), List.of(moment));
+
+        assertThat(FindingsTable.lines(result).get(0)).doesNotContain("SHADED IN");
+    }
+
+    @Test
+    void colorsTheStatesWhenAskedTo() {
+        final SbomComponent undertow = component("a", "io.undertow", "undertow-core", "2.4.4.Final");
+        final VulnerabilityRecord vulnerability = new VulnerabilityRecord("CVE-2026-3260",
+                SourceRef.redHat("CVE-2026-3260"))
+                .addRating(new SeverityRating(new SourceRef(SourceRef.OSV, ""), 7.5, Severity.HIGH, ScoringMethod.CVSS_V3,
+                        null))
+                .addAffected(new AffectedComponent("a", "2.4.4.Final", "2.4.5.Final"))
+                .analysis(new Analysis(AnalysisState.RESOLVED, null, ""));
+        final ScanResult result = new ScanResult(10, 1, List.of(vulnerability), List.of(undertow));
+
+        final List<String> colored = FindingsTable.lines(result, 120, true);
+        final List<String> plain = FindingsTable.lines(result, 120, false);
+
+        assertThat(colored.get(0)).contains("\u001b[1mCOMPONENT\u001b[0m");
+        assertThat(colored.get(2)).contains("\u001b[31mhigh\u001b[0m").contains("\u001b[32mresolved\u001b[0m");
+        assertThat(colored).anyMatch(line -> line.contains("\u001b[31m1 High\u001b[0m"));
+        assertThat(colored).anyMatch(line -> line.contains("0 Critical") && !line.contains("\u001b[1;31m0 Critical"));
+        // without the escape sequences the output is the plain one, so the columns stay aligned
+        assertThat(colored).map(line -> line.replaceAll("\u001b\\[[0-9;]*m", "")).isEqualTo(plain);
+        assertThat(plain).noneMatch(line -> line.contains("\u001b"));
     }
 
     @Test

@@ -36,6 +36,26 @@ console. A manifest scan writes no document, only the findings table.
 **Scanned components.** Maven components (`pkg:maven`) and npm components (`pkg:npm`). Components of any other type
 (`pkg:generic`, for example) are not looked up.
 
+### Shaded components
+
+Detecting **shaded and nested components** is a central point of the scanner. A distribution contains the same library
+in several places: as a module of its own, and as a copy bundled into another component. Client JARs (`jboss-client`,
+`jboss-cli-client`) embed their dependencies, and the web console (`hal-console`) embeds npm packages. In a CycloneDX
+SBOM these copies are components nested under the component that embeds them, often with the same purl as the top level
+one, and with a `bom-ref` made unique by a `#N` suffix.
+
+- Every nested component, at any depth, is scanned, so a vulnerable copy is never hidden by a fixed or a different top
+  level one.
+- Each component records the component it is nested in (`SbomComponent.shadedIn`). A top level component has none.
+- The findings table lists a shaded copy as **its own row**, with the enclosing component in the `SHADED IN` column.
+  A shaded copy is never merged with the top level one: updating the top level library leaves the copy vulnerable, so
+  both must be fixed, the copy by rebuilding or updating the component that embeds it.
+- The summary counts a package once (name and version), whatever the number of copies, shaded or not.
+- The enriched SBOM is not affected: a vulnerability is attached to the `bom-ref` of the component, so each copy keeps
+  its own findings.
+
+A manifest scan has no shaded components, as a stream is a single artifact.
+
 ## 2. Upstream and downstream
 
 ### 2.1 Classification
@@ -316,9 +336,12 @@ Properties:
 | `wildfly-antenna:epss:score`, `:percentile`, `:date` | EPSS details |
 | `wildfly-antenna:detection` | `nvd-cpe-match`, for fallback findings only |
 
-The console table has the columns `COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]`. `EPSS` appears when
-`--epss` found scores, `KEV` when `--kev` found known exploited CVEs, `ANALYSIS` when a downstream component is present.
-Cells are truncated to `--width`.
+The console table has the columns `COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]`. `EPSS`
+appears when `--epss` found scores, `KEV` when `--kev` found known exploited CVEs, `ANALYSIS` when a downstream
+component is present. `SHADED IN` appears when a vulnerable component is nested in another one (shaded or bundled into
+it, for example the libraries embedded in a client JAR): it names the enclosing component, `-` for a component of the top
+level. A component present at the top level and nested elsewhere is two rows, as fixing one does not fix the other. A
+component present several times at the same place is one row. Cells are truncated to `--width`.
 
 ## 8. Known limitations
 
