@@ -192,7 +192,11 @@ flowchart TD
 3. **VEX.** For every such CVE, the VEX document is fetched. Its entries are filtered:
    - the document must target the component: the component name is compared with the packages of the document,
      case-insensitively, with `-` and `_` treated alike, and ignoring the prefixes `eap8-`, `eap7-`, `eap-` and `jboss-`;
-   - the entries of the **product** (the CPE of section 2.1) that name the component are selected.
+   - the entries of the **product** (the CPE of section 2.1) that name the component are selected. An entry belongs to
+     the product if it is about the same stream (`...:8.1`, with or without a platform suffix such as `::el9`) or about
+     the bare major version (`...:8`, used by some older documents). The entries of another stream (`...:8.0`,
+     `...:8.10`, `...:7.4`) do not apply to an `...:8.1` product. A document that does not list the stream of the
+     product is ignored.
 4. **Settling.** An OSV finding on a downstream component is **dropped** when the VEX entries say only *fixed* or
    *not affected* (the finding is "settled"). If the VEX says anything else, or says nothing about the component, the
    OSV finding is kept.
@@ -236,7 +240,8 @@ ratings of the record.
 
 ### 5.3 Exploit enrichment
 
-For both upstream and downstream, for the CVE ids found. `--no-exploit-data` disables it.
+For both upstream and downstream, for the CVE ids found. Both sources are **disabled by default** and independent:
+`--kev` enables CISA KEV, `--epss` enables FIRST EPSS.
 
 | Source | Data | Request |
 |---|---|---|
@@ -244,7 +249,8 @@ For both upstream and downstream, for the CVE ids found. `--no-exploit-data` dis
 | FIRST EPSS | Score, percentile, date | Batches of up to 100 CVEs |
 
 Only ids starting with `CVE-` are looked up. The data never adds or removes a finding. It is written as properties
-(section 7) and as the EPSS (%) and KEV columns of the findings table, which appear only when exploit data was found.
+(section 7) and as the EPSS (%) and KEV columns of the findings table. Each column appears only when its option is on and
+its data was found.
 
 ### 5.4 Failure behaviour
 
@@ -252,6 +258,7 @@ Only ids starting with `CVE-` are looked up. The data never adds or removes a fi
 |---|---|
 | OSV batch or details request fails | Logged, that lookup is skipped. |
 | Red Hat package search or VEX fails | Logged, that lookup is skipped. |
+| Red Hat throttles the client (HTTP 403 or 429) | The request is retried up to 5 times, waiting for `Retry-After` or with an exponential backoff (1 s, 2 s, 4 s, 8 s). The lookups still refused are reported by **one** warning telling that the results are incomplete. The answers already obtained are cached, so running the scan again completes them. |
 | KEV, EPSS or NVD unreachable | Stale cache copy, else nothing, with a warning. |
 | Suppressions URL unreachable | Last cached copy, else none, with a warning. |
 | Local file given by the user missing or invalid | Error. |
@@ -299,8 +306,9 @@ Properties:
 | `wildfly-cve-scanner:epss:score`, `:percentile`, `:date` | EPSS details |
 | `wildfly-cve-scanner:detection` | `nvd-cpe-match`, for fallback findings only |
 
-The console table has the columns `COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]`. `EPSS` and `KEV`
-appear when exploit data was found, `ANALYSIS` when a downstream component is present. Cells are truncated to `--width`.
+The console table has the columns `COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]`. `EPSS` appears when
+`--epss` found scores, `KEV` when `--kev` found known exploited CVEs, `ANALYSIS` when a downstream component is present.
+Cells are truncated to `--width`.
 
 ## 8. Known limitations
 
@@ -315,7 +323,10 @@ appear when exploit data was found, `ANALYSIS` when a downstream component is pr
 - **Ecosystems.** Only Maven and npm components are looked up.
 - **No suppression for the bundled npm components.**
 - **Completeness of OSV** against a CPE-based tool (OWASP Dependency-Check) has not been measured.
-- **Maven plugin.** The goal `cve-scan` does not yet expose suppressions, exploit data or the NVD fallback.
+- **Maven plugin.** `wildfly-maven-plugin` scans during the build when `securityScan` (property
+  `wildfly.security.scan`) is set, disabled by default. `securityScanKev` (`wildfly.security.scan.kev`) and
+  `securityScanEpss` (`wildfly.security.scan.epss`) enable the KEV and EPSS enrichment, both disabled by default. The
+  other settings are fixed (default cache, WildFly suppressions) and the NVD fallback is not exposed.
 
 ## 9. Reference results
 

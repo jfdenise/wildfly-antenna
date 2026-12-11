@@ -28,7 +28,8 @@ wildfly-cve-scanner (parent, org.wildfly.tools)
 └── cli    picocli command line, shaded into one executable jar
 ```
 
-`core` has no command line dependency. The CLI and the Maven plugin goal `cve-scan` (in `wildfly-maven-plugin`) are
+`core` has no command line dependency. The CLI and the Maven plugin (the `securityScan` option of its `provision`,
+`package` and `image` goals, see [cli.md](cli.md) for the CLI) are
 thin front ends over `CveScanner.create(ScanOptions).scan(input, output)`.
 
 ### Packages of `core` (`org.wildfly.cve.scanner`)
@@ -85,7 +86,7 @@ flowchart TD
    component.
 6. **Red Hat lookup (downstream only).** Skipped entirely when there is no downstream component.
 7. **Correlate.** `VulnerabilityCorrelator` merges everything into one `VulnerabilityRecord` per CVE.
-8. **Enrich with exploit data.** CISA KEV and EPSS, for the CVE ids found.
+8. **Enrich with exploit data (optional).** CISA KEV and EPSS, each one only when enabled, for the CVE ids found.
 9. **Write.** The CycloneDX `vulnerabilities` array replaces the one in the document, and the scanner is recorded in
    `metadata.tools`.
 
@@ -142,6 +143,11 @@ refreshed: see the known limitations in the specification.
 `ParallelLookups` runs independent lookups (OSV vulnerability details, Red Hat package searches, VEX documents) on a
 fixed pool of `--workers` threads (default 20). A lookup that fails is logged and left out. NVD is queried
 sequentially, one request at a time, to respect its rate limit.
+
+Red Hat answers HTTP 403 (not only 429) when it receives too many requests. `JdkJsonHttpClient` retries such a request up
+to 5 times, honouring `Retry-After` or backing off exponentially, and `LookupException.isThrottled()` identifies it.
+`ParallelLookups` groups the lookups that are still refused in a single warning, instead of one line per key, so an
+incomplete result is not mistaken for a clean one.
 
 ## Output
 

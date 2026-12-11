@@ -5,9 +5,11 @@
 
 package org.wildfly.cve.scanner.engine;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -39,7 +41,9 @@ final class ParallelLookups {
     }
 
     /**
-     * Applies a lookup to every key. A key whose lookup fails is reported as a warning and left out of the result.
+     * Applies a lookup to every key. A key whose lookup fails is reported as a warning and left out of the result. The
+     * keys refused because of the request rate (HTTP 403 or 429, still refused after the retries) are reported by a
+     * single warning.
      * <p>
      * The progress is reported when some answers are not cached yet and have to be downloaded, along with the location of
      * the cache being populated.
@@ -74,6 +78,7 @@ final class ParallelLookups {
         }
         final int step = Math.max(1, total / PROGRESS_STEPS);
         final int[] done = { 0 };
+        final List<K> throttled = new ArrayList<>();
         final ExecutorService executor = Executors.newFixedThreadPool(Math.min(workers, keys.size()));
         try {
             final Map<K, Future<V>> futures = new LinkedHashMap<>();
@@ -95,8 +100,12 @@ final class ParallelLookups {
                         results.put(entry.getKey(), value);
                     }
                 } catch (ExecutionException e) {
-                    log.warn("Failed to look up " + description + " " + entry.getKey() + ": "
-                            + (e.getCause() instanceof LookupException ? e.getCause().getMessage() : e.getCause()));
+                    if (e.getCause() instanceof LookupException failure && failure.isThrottled()) {
+                        throttled.add(entry.getKey());
+                    } else {
+                        log.warn("Failed to look up " + description + " " + entry.getKey() + ": "
+                                + (e.getCause() instanceof LookupException ? e.getCause().getMessage() : e.getCause()));
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new LookupException("Interrupted while looking up " + description, e);
@@ -104,6 +113,12 @@ final class ParallelLookups {
             }
         } finally {
             executor.shutdownNow();
+        }
+        if (!throttled.isEmpty()) {
+            log.warn("The server refused " + throttled.size() + " of " + keys.size() + " " + plural
+                    + " lookups because of the request rate (HTTP 403 or 429), even after retrying. The results are"
+                    + " incomplete: run the scan again to download the missing answers (the others are cached), or"
+                    + " use fewer workers. First refused: " + throttled.get(0));
         }
         return results;
     }

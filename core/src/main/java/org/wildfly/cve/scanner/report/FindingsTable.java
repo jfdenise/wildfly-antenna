@@ -65,7 +65,7 @@ public final class FindingsTable {
      * Renders the findings of a scan. The rows are sorted by component then by vulnerability. The analysis column is
      * only displayed when some components were checked against the Red Hat security data, as it is the only source of
      * an analysis. The {@code EPSS} (probability of exploitation in the next 30 days) and {@code KEV} (known to be
-     * exploited, from the CISA catalog) columns are only displayed when the scan found exploitation data.
+     * exploited, from the CISA catalog) columns are each only displayed when the scan found their data.
      * <p>
      * When the table is wider than {@code maxWidth}, the component, version and fixed version columns are shrunk, the
      * widest first, and their values truncated with {@code ...}: a component keeps the end of its name (the artifact),
@@ -81,11 +81,11 @@ public final class FindingsTable {
         if (rows.isEmpty()) {
             return List.of("No vulnerability found in " + result.totalComponents() + " components.");
         }
-        final boolean exploitData = result.vulnerabilities().stream()
-                .anyMatch(v -> v.epss() != null || v.knownExploited() != null);
+        final boolean hasEpss = result.vulnerabilities().stream().anyMatch(v -> v.epss() != null);
+        final boolean hasKev = result.vulnerabilities().stream().anyMatch(v -> v.knownExploited() != null);
         final int[] shown = java.util.stream.IntStream.range(0, HEADERS.length)
                 .filter(i -> (i != ANALYSIS || result.downstreamComponents() > 0)
-                        && (i != EPSS && i != KEV || exploitData))
+                        && (i != EPSS || hasEpss) && (i != KEV || hasKev))
                 .toArray();
         final int columns = shown.length;
         final String[] headers = Arrays.stream(shown).mapToObj(i -> HEADERS[i]).toArray(String[]::new);

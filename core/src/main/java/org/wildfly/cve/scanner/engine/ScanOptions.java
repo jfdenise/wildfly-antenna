@@ -24,7 +24,8 @@ public final class ScanOptions {
     private final Duration timeout;
     private final String cpeOverride;
     private final String suppressions;
-    private final boolean exploitData;
+    private final boolean kev;
+    private final boolean epss;
     private final boolean nvdFallback;
     private final String cpeMappings;
     private final String nvdApiKey;
@@ -36,7 +37,8 @@ public final class ScanOptions {
         this.timeout = builder.timeout;
         this.cpeOverride = builder.cpeOverride;
         this.suppressions = builder.suppressions;
-        this.exploitData = builder.exploitData;
+        this.kev = builder.kev;
+        this.epss = builder.epss;
         this.nvdFallback = builder.nvdFallback;
         this.cpeMappings = builder.cpeMappings;
         this.nvdApiKey = builder.nvdApiKey;
@@ -85,11 +87,19 @@ public final class ScanOptions {
     }
 
     /**
-     * @return whether the vulnerabilities found are looked up in the CISA KEV catalog and in FIRST EPSS, to tell which
-     *         ones are actively exploited or likely to be (the default)
+     * @return whether the vulnerabilities found are looked up in the CISA Known Exploited Vulnerabilities catalog, to
+     *         tell which ones are known to be exploited ({@code false} by default)
      */
-    public boolean exploitData() {
-        return exploitData;
+    public boolean kev() {
+        return kev;
+    }
+
+    /**
+     * @return whether the vulnerabilities found are looked up in FIRST EPSS, to get their probability of exploitation
+     *         ({@code false} by default)
+     */
+    public boolean epss() {
+        return epss;
     }
 
     /**
@@ -127,7 +137,8 @@ public final class ScanOptions {
         private Duration timeout = DEFAULT_TIMEOUT;
         private String cpeOverride;
         private String suppressions;
-        private boolean exploitData = true;
+        private boolean kev;
+        private boolean epss;
         private boolean nvdFallback;
         private String cpeMappings;
         private String nvdApiKey;
@@ -175,12 +186,21 @@ public final class ScanOptions {
         }
 
         /**
-         * @param exploitData whether to enrich the vulnerabilities found with the CISA KEV catalog and FIRST EPSS
-         *        scores, {@code true} by default
+         * @param kev whether to enrich the vulnerabilities found with the CISA Known Exploited Vulnerabilities catalog,
+         *        {@code false} by default
          * @return this builder
          */
-        public Builder exploitData(final boolean exploitData) {
-            this.exploitData = exploitData;
+        public Builder kev(final boolean kev) {
+            this.kev = kev;
+            return this;
+        }
+
+        /**
+         * @param epss whether to enrich the vulnerabilities found with the FIRST EPSS scores, {@code false} by default
+         * @return this builder
+         */
+        public Builder epss(final boolean epss) {
+            this.epss = epss;
             return this;
         }
 

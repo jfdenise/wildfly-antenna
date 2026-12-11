@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.cache.ResponseCache;
 import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.model.AnalysisState;
@@ -198,7 +199,7 @@ class CveScannerTest {
         services.documents.put("https://api.first.org/data/v1/epss?cve=CVE-2024-2222,CVE-2024-3333", MAPPER.readTree(
                 "{\"data\":[{\"cve\":\"CVE-2024-3333\",\"epss\":\"0.5\",\"percentile\":\"0.97\",\"date\":\"2026-12-10\"}]}"));
 
-        final ScanResult result = scan(ScanOptions.builder().build());
+        final ScanResult result = scan(ScanOptions.builder().kev(true).epss(true).build());
 
         final VulnerabilityRecord exploited = find(result, "CVE-2024-3333");
         assertThat(exploited.knownExploited().dateAdded()).isEqualTo("2024-02-03");
@@ -211,9 +212,32 @@ class CveScannerTest {
     }
 
     @Test
-    void exploitDataCanBeDisabled() {
-        scan(ScanOptions.builder().exploitData(false).build());
+    void exploitDataIsDisabledByDefault() {
+        final ScanResult result = scan(ScanOptions.builder().build());
         assertThat(services.requested).noneMatch(u -> u.contains("cisa.gov") || u.contains("first.org"));
+        assertThat(find(result, "CVE-2024-3333").knownExploited()).isNull();
+        assertThat(find(result, "CVE-2024-3333").epss()).isNull();
+    }
+
+    @Test
+    void kevAndEpssAreEnabledIndependently() throws IOException {
+        services.texts.clear();
+        services.documents.put("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+                MAPPER.readTree("{\"vulnerabilities\":[{\"cveID\":\"CVE-2024-3333\",\"dateAdded\":\"2024-02-03\","
+                        + "\"dueDate\":\"2024-02-24\",\"knownRansomwareCampaignUse\":\"Unknown\"}]}"));
+        services.documents.put("https://api.first.org/data/v1/epss?cve=CVE-2024-2222,CVE-2024-3333", MAPPER.readTree(
+                "{\"data\":[{\"cve\":\"CVE-2024-3333\",\"epss\":\"0.5\",\"percentile\":\"0.97\",\"date\":\"2026-12-10\"}]}"));
+
+        final ScanResult kevOnly = scan(ScanOptions.builder().kev(true).build());
+        assertThat(find(kevOnly, "CVE-2024-3333").knownExploited()).isNotNull();
+        assertThat(find(kevOnly, "CVE-2024-3333").epss()).isNull();
+        assertThat(services.requested).noneMatch(u -> u.contains("first.org"));
+
+        services.requested.clear();
+        final ScanResult epssOnly = scan(ScanOptions.builder().epss(true).build());
+        assertThat(find(epssOnly, "CVE-2024-3333").epss()).isNotNull();
+        assertThat(find(epssOnly, "CVE-2024-3333").knownExploited()).isNull();
+        assertThat(services.requested).noneMatch(u -> u.contains("cisa.gov"));
     }
 
     private static final String NVD_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0?noRejected&cpeName="
@@ -246,7 +270,7 @@ class CveScannerTest {
     void nvdFallbackOnlyAsksAboutComponentsOsvIsSilentFor() throws IOException {
         nvdAnswer("CVE-2024-9999");
         final ScanResult result = scan(
-                ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).exploitData(false).build());
+                ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).build());
 
         // upstream-lib is mapped but OSV reported a vulnerability for it: NVD is not asked
         assertThat(services.requested).filteredOn(u -> u.contains("nvd.nist.gov")).containsExactly(NVD_URL);
@@ -267,7 +291,7 @@ class CveScannerTest {
     void cpeMatchedFindingsAreMarkedInTheEnrichedSbom() throws IOException {
         nvdAnswer("CVE-2024-9999");
         final Path output = dir.resolve("out.json");
-        new CveScanner(ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).exploitData(false).build(),
+        new CveScanner(ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).build(),
                 services, ResponseCache.disabled()).scan(dir, output);
         final JsonNode vulnerability = java.util.stream.StreamSupport
                 .stream(MAPPER.readTree(output.toFile()).path("vulnerabilities").spliterator(), false)
@@ -292,7 +316,7 @@ class CveScannerTest {
                     - CVE-2024-9999
                 """).toString();
         final ScanResult result = scan(ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings())
-                .suppressions(rules).exploitData(false).build());
+                .suppressions(rules).build());
         assertThat(find(result, "CVE-2024-9999")).isNull();
     }
 
@@ -300,7 +324,7 @@ class CveScannerTest {
     void unreachableNvdIsNotFatal() throws IOException {
         services.failing.add("nvd.nist.gov");
         final ScanResult result = scan(
-                ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).exploitData(false).build());
+                ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).build());
         assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
                 .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
     }
@@ -309,6 +333,31 @@ class CveScannerTest {
     void failedLookupsAreSkipped() {
         services.failing.add("CVE-2024-2222");
         final ScanResult result = scan(ScanOptions.builder().build());
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id).containsExactly("CVE-2024-3333");
+    }
+
+    @Test
+    void throttledLookupsAreReportedByASingleWarning() {
+        services.forbidden.add("cve.json?package=");
+        services.packageCves("other-lib", "CVE-2024-4444");
+        final List<String> warnings = new ArrayList<>();
+        final ScanResult result = scan(ScanOptions.builder().log(new ScanLog() {
+            @Override
+            public void info(final String message) {
+            }
+
+            @Override
+            public void warn(final String message) {
+                warnings.add(message);
+            }
+
+            @Override
+            public void debug(final String message) {
+            }
+        }).build());
+
+        assertThat(warnings).hasSize(1);
+        assertThat(warnings.get(0)).contains("request rate").contains("HTTP 403").contains("incomplete");
         assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id).containsExactly("CVE-2024-3333");
     }
 
@@ -354,6 +403,7 @@ class CveScannerTest {
         final Map<String, List<String>> osvIds = new HashMap<>();
         final Map<String, JsonNode> documents = new HashMap<>();
         final List<String> failing = new ArrayList<>();
+        final List<String> forbidden = new ArrayList<>();
         final List<String> requested = new ArrayList<>();
         final Map<String, String> texts = new HashMap<>();
 
@@ -393,6 +443,9 @@ class CveScannerTest {
             requested.add(url);
             if (failing.stream().anyMatch(f -> url.toLowerCase().contains(f.toLowerCase()))) {
                 throw new org.wildfly.cve.scanner.LookupException("HTTP 500 from " + url);
+            }
+            if (forbidden.stream().anyMatch(url::contains)) {
+                throw new org.wildfly.cve.scanner.LookupException("HTTP 403 from " + url, 403);
             }
             return Optional.ofNullable(documents.get(url));
         }

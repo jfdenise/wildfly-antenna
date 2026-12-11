@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import org.wildfly.cve.scanner.model.ProductCpe;
+
 /**
  * The relevant content of a Red Hat CSAF VEX document for one CVE.
  *
@@ -51,22 +53,22 @@ public record VexDocument(List<VexEntry> entries, Set<String> targetedPackages, 
     /**
      * Selects the entries describing a component of a product.
      *
-     * @param packageCpe the package level CPE of the product
+     * @param product the product, only the entries of its stream apply, see {@link ProductCpe#matches(String)}
      * @param componentName the component name
      * @return the entries of the product naming the component, or all the entries of the product if none names it
      */
-    public List<VexEntry> entriesFor(final String packageCpe, final String componentName) {
-        final List<VexEntry> ofProduct = entries.stream().filter(e -> e.cpe().startsWith(packageCpe)).toList();
+    public List<VexEntry> entriesFor(final ProductCpe product, final String componentName) {
+        final List<VexEntry> ofProduct = entries.stream().filter(e -> product.matches(e.cpe())).toList();
         final String lowerName = componentName.toLowerCase(Locale.ROOT);
         final List<VexEntry> own = ofProduct.stream().filter(e -> e.packageNames().contains(lowerName)).toList();
         return own.isEmpty() ? ofProduct : own;
     }
 
     /**
-     * @param packageCpe the package level CPE of the product
-     * @return {@code true} if the document lists the product
+     * @param product the product
+     * @return {@code true} if the document lists the stream of the product
      */
-    public boolean tracksProduct(final String packageCpe) {
-        return entries.stream().anyMatch(e -> e.cpe().startsWith(packageCpe));
+    public boolean tracksProduct(final ProductCpe product) {
+        return entries.stream().anyMatch(e -> product.matches(e.cpe()));
     }
 }

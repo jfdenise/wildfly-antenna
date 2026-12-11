@@ -58,10 +58,13 @@ public final class Main implements Callable<Integer> {
     @Option(names = "--no-suppressions", description = "Report every vulnerability, do not apply any suppression.")
     private boolean noSuppressions;
 
-    @Option(names = "--no-exploit-data", description = "Do not look the vulnerabilities up in the CISA Known "
-            + "Exploited Vulnerabilities catalog and FIRST EPSS (the default is to add whether a CVE is known to be "
-            + "exploited and its probability of exploitation).")
-    private boolean noExploitData;
+    @Option(names = "--kev", description = "Look the vulnerabilities up in the CISA Known Exploited Vulnerabilities "
+            + "catalog, to tell which CVEs are known to be exploited (disabled by default).")
+    private boolean kev;
+
+    @Option(names = "--epss", description = "Look the vulnerabilities up in FIRST EPSS, to add their probability of "
+            + "exploitation in the next 30 days (disabled by default).")
+    private boolean epss;
 
     @Option(names = "--nvd-fallback", description = "For the components OSV.dev reports nothing for, whose Maven "
             + "artifact is in the CPE mappings, also ask NVD for the CVEs of their CPE and version. Such findings are "
@@ -114,7 +117,8 @@ public final class Main implements Callable<Integer> {
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .cpeOverride(cpe)
                 .suppressions(noSuppressions ? null : suppressions)
-                .exploitData(!noExploitData)
+                .kev(kev)
+                .epss(epss)
                 .nvdFallback(nvdFallback)
                 .cpeMappings(cpeMappings)
                 .nvdApiKey(System.getenv("NVD_API_KEY"))

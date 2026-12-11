@@ -153,9 +153,7 @@ public final class CveScanner {
         final RedHatFindings findings = lookUpRedHat(scans);
         final List<VulnerabilityRecord> vulnerabilities = VulnerabilityCorrelator.correlate(scans, findings);
         log.info("Found " + vulnerabilities.size() + " vulnerabilities");
-        if (options.exploitData()) {
-            addExploitData(vulnerabilities);
-        }
+        addExploitData(vulnerabilities);
 
         final Set<String> affectedRefs = new LinkedHashSet<>();
         vulnerabilities.forEach(v -> v.affected().forEach(a -> affectedRefs.add(a.bomRef())));
@@ -165,23 +163,28 @@ public final class CveScanner {
     }
 
     /**
-     * Records which vulnerabilities are known to be exploited (CISA KEV) and their EPSS score. Only CVE ids are looked
-     * up, the other vulnerabilities (GHSA ids and so on) have neither.
+     * Records which vulnerabilities are known to be exploited (CISA KEV) and their EPSS score, each one only when its
+     * option is on. Only CVE ids are looked up, the other vulnerabilities (GHSA ids and so on) have neither.
      */
     private void addExploitData(final List<VulnerabilityRecord> vulnerabilities) {
+        if (!options.kev() && !options.epss()) {
+            return;
+        }
         final Set<String> cves = new TreeSet<>();
         vulnerabilities.stream().map(VulnerabilityRecord::id).filter(id -> id.startsWith("CVE-")).forEach(cves::add);
         if (cves.isEmpty()) {
             return;
         }
-        final Map<String, KnownExploited> exploited = kev.lookUp(cves);
-        final Map<String, EpssScore> scores = epss.scores(cves);
-        for (VulnerabilityRecord vulnerability : vulnerabilities) {
-            vulnerability.knownExploited(exploited.get(vulnerability.id()));
-            vulnerability.epss(scores.get(vulnerability.id()));
+        if (options.kev()) {
+            final Map<String, KnownExploited> exploited = kev.lookUp(cves);
+            vulnerabilities.forEach(v -> v.knownExploited(exploited.get(v.id())));
+            log.info(exploited.size() + " of " + cves.size() + " CVEs are known to be exploited (CISA KEV)");
         }
-        log.info(exploited.size() + " of " + cves.size() + " CVEs are known to be exploited (CISA KEV), "
-                + scores.size() + " have an EPSS score");
+        if (options.epss()) {
+            final Map<String, EpssScore> scores = epss.scores(cves);
+            vulnerabilities.forEach(v -> v.epss(scores.get(v.id())));
+            log.info(scores.size() + " of " + cves.size() + " CVEs have an EPSS score");
+        }
     }
 
     /**

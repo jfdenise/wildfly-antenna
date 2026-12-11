@@ -12,6 +12,7 @@ import java.util.List;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.wildfly.cve.scanner.model.ProductCpe;
 
 class VexFixedVersionTest {
 
@@ -37,12 +38,49 @@ class VexFixedVersionTest {
 
     @Test
     void selectsTheFixNewerThanTheComponentOrElseTheLatest() throws Exception {
-        final VexAssessment assessment = VexAssessment.of(
-                parse().entriesFor("cpe:/a:redhat:jboss_enterprise_application_platform:8", "jackson-databind"));
+        final VexAssessment assessment = VexAssessment.of(parse().entriesFor(eap("8.1"), "jackson-databind"));
 
         assertThat(assessment.fixedVersionFor("2.18.5.redhat-00001")).isEqualTo("2.18.9.redhat-00003");
         assertThat(assessment.fixedVersionFor("2.18.9.redhat-00003")).isEqualTo("2.18.11.redhat-00001");
         // Already fixed (backport), the latest fix is reported
         assertThat(assessment.fixedVersionFor("2.18.11.redhat-00001")).isEqualTo("2.18.11.redhat-00001");
+    }
+
+    @Test
+    void onlyAppliesTheEntriesOfTheStreamOfTheProduct() throws Exception {
+        final VexDocument vex = parse();
+
+        assertThat(vex.tracksProduct(eap("8.1"))).isTrue();
+        assertThat(vex.entriesFor(eap("8.1"), "jackson-databind")).hasSize(2);
+        assertThat(vex.tracksProduct(eap("8.0"))).isFalse();
+        assertThat(vex.entriesFor(eap("8.0"), "jackson-databind")).isEmpty();
+        // 8.1 is not a prefix of 8.10
+        assertThat(vex.tracksProduct(eap("8.10"))).isFalse();
+    }
+
+    @Test
+    void matchesThePlatformVariantsAndTheBareMajorVersion() {
+        final ProductCpe product = eap("8.1");
+
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:8.1")).isTrue();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:8.1::el9")).isTrue();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:8")).isTrue();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:8.0")).isFalse();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:8.10")).isFalse();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:7.4")).isFalse();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform_els:8.1")).isFalse();
+    }
+
+    @Test
+    void aProductWithoutMinorVersionMatchesEveryStreamOfTheMajorVersion() {
+        final ProductCpe product = ProductCpe.of("cpe:/a:redhat:jboss_enterprise_application_platform:8", "EAP", null);
+
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:8.0")).isTrue();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:8.1::el9")).isTrue();
+        assertThat(product.matches("cpe:/a:redhat:jboss_enterprise_application_platform:7.4")).isFalse();
+    }
+
+    private static ProductCpe eap(final String version) {
+        return ProductCpe.of("cpe:/a:redhat:jboss_enterprise_application_platform:" + version, "EAP", null);
     }
 }

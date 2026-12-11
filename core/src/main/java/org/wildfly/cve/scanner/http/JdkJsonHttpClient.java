@@ -23,12 +23,17 @@ import org.wildfly.cve.scanner.LookupException;
  * {@link JsonHttpClient} based on the JDK HTTP client.
  * <p>
  * Only HTTPS is accepted and the certificates are validated against the default trust store. Requests are retried a
- * few times on throttling, server errors and I/O errors.
+ * few times on server errors and I/O errors. When the server throttles the client ({@code 429}, or {@code 403} that
+ * Red Hat returns when it gets too many requests) the request is retried more times, waiting for the delay of the
+ * {@code Retry-After} header or else with an exponential backoff.
  */
 public final class JdkJsonHttpClient implements JsonHttpClient {
 
     private static final int MAX_ATTEMPTS = 3;
     private static final long RETRY_DELAY_MILLIS = 500;
+    private static final int MAX_THROTTLED_ATTEMPTS = 5;
+    private static final long THROTTLED_DELAY_MILLIS = 1000;
+    private static final long MAX_RETRY_AFTER_MILLIS = 30_000;
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient client;
@@ -92,28 +97,47 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
 
     private HttpResponse<String> send(final HttpRequest request) {
         LookupException failure = null;
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        long delay = 0;
+        int maxAttempts = MAX_ATTEMPTS;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 final HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
                 final int status = response.statusCode();
                 if (status == 404 || (status >= 200 && status < 300)) {
                     return response;
                 }
-                failure = new LookupException("HTTP " + status + " from " + request.uri());
-                if (status != 429 && status < 500) {
+                failure = new LookupException("HTTP " + status + " from " + request.uri(), status);
+                if (failure.isThrottled()) {
+                    maxAttempts = MAX_THROTTLED_ATTEMPTS;
+                    delay = retryAfter(response).orElse(THROTTLED_DELAY_MILLIS << (attempt - 1));
+                } else if (status < 500) {
                     throw failure;
+                } else {
+                    delay = RETRY_DELAY_MILLIS * attempt;
                 }
             } catch (IOException e) {
                 failure = new LookupException("Request to " + request.uri() + " failed: " + e.getMessage(), e);
+                delay = RETRY_DELAY_MILLIS * attempt;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new LookupException("Interrupted while requesting " + request.uri(), e);
             }
-            if (attempt < MAX_ATTEMPTS) {
-                pause(RETRY_DELAY_MILLIS * attempt);
+            if (attempt < maxAttempts) {
+                pause(delay);
             }
         }
         throw failure;
+    }
+
+    /** The delay of a {@code Retry-After} header given in seconds, limited to a reasonable value. */
+    private static Optional<Long> retryAfter(final HttpResponse<String> response) {
+        return response.headers().firstValue("Retry-After").map(value -> {
+            try {
+                return Math.min(Long.parseLong(value.trim()) * 1000, MAX_RETRY_AFTER_MILLIS);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }).filter(millis -> millis >= 0);
     }
 
     private JsonNode parse(final URI uri, final HttpResponse<String> response) {

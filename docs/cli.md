@@ -47,12 +47,13 @@ The scan prints a findings table and writes the enriched SBOM.
 | `--cpe CPE` | from the SBOM | Product CPE of the Red Hat build, for example `cpe:/a:redhat:jboss_enterprise_application_platform:8.1`. |
 | `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. Applied to WildFly only. |
 | `--no-suppressions` | | Do not apply suppression rules. |
-| `--no-exploit-data` | | Do not query CISA KEV and FIRST EPSS. |
+| `--kev` | off | Add whether each CVE is in the CISA Known Exploited Vulnerabilities catalog. |
+| `--epss` | off | Add the FIRST EPSS probability of exploitation of each CVE. |
 | `--nvd-fallback` | off | Query NVD for upstream components OSV found nothing for. |
 | `--cpe-mappings FILE\|URL` | bundled mapping | Maven artifact to CPE mapping used by `--nvd-fallback`. |
 | `--cache-dir DIR` | `~/.wildfly-cve-scanner-cache` | Directory of the response cache. |
 | `--no-cache` | | Do not read or write the cache. |
-| `--workers N` | `20` | Number of parallel lookups. |
+| `--workers N` | `20` | Number of parallel lookups. Red Hat may answer HTTP 403 when it gets too many requests: the scanner retries, and warns if some lookups stay refused. Use fewer workers then. |
 | `--timeout SECONDS` | `30` | Timeout of each HTTP request. |
 | `--width N` | `120` | Width of the findings table. Longer cells are truncated. |
 | `-v`, `--verbose` | | Print the progress of the scan. |
@@ -124,10 +125,10 @@ mappings:
   "org.jboss.resteasy:resteasy-core": "redhat:resteasy"
 ```
 
-Offline-friendly and quicker scan, without exploit data:
+Add the CISA KEV and FIRST EPSS exploit data, each one can be used alone:
 
 ```bash
-wildfly-cve-scanner sbom.cdx.json --no-exploit-data
+wildfly-cve-scanner sbom.cdx.json --kev --epss
 ```
 
 Override the product CPE of the Red Hat build, or scan without the cache:
@@ -158,7 +159,8 @@ The file is CycloneDX JSON. Its content is described in the [specification](spec
 COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
 ```
 
-- `EPSS` and `KEV` appear when exploit data was found. `EPSS` is the probability of exploitation, as a percentage.
+- `EPSS` appears with `--epss` and `KEV` with `--kev`, when data was found. `EPSS` is the probability of
+  exploitation, as a percentage.
 - `ANALYSIS` appears when the SBOM has Red Hat built components. It is the Red Hat assessment: `resolved`,
   `not_affected` or `in_triage`.
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains
@@ -177,7 +179,7 @@ Answers are kept in `~/.wildfly-cve-scanner-cache`, one file per answer.
 
 - OSV and Red Hat answers **never expire**. A vulnerability published after a first scan is not seen until you pass
   `--no-cache` or delete the directory.
-- KEV, EPSS and NVD answers are kept 24 hours.
+- KEV, EPSS and NVD answers are kept 24 hours (when requested).
 - The suppression rules are fetched at every scan. The last copy is used if the URL is not reachable.
 
 ## Timings
