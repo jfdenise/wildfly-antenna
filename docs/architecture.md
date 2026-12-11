@@ -6,8 +6,9 @@ in [cli.md](cli.md).
 
 ## Purpose
 
-The scanner takes a CycloneDX SBOM of a WildFly or JBoss EAP distribution and writes the same SBOM enriched with the
-known vulnerabilities of its components.
+The scanner finds the known vulnerabilities of the components of a WildFly or JBoss EAP distribution, and prints them as
+a table with a summary by severity. From the CycloneDX SBOM of a packaged server it also writes the same SBOM enriched
+with them. From a channel manifest it only prints the table.
 
 The central design decision is that **a component is either upstream or downstream, and the two are not scanned the
 same way**:
@@ -16,7 +17,7 @@ same way**:
   on the exact package and version.
 - A **downstream** component is a Red Hat build (JBoss EAP). Red Hat backports fixes without changing the upstream
   version, so a database keyed on upstream versions reports vulnerabilities Red Hat has already fixed. For these
-  components Red Hat's own security data is authoritative.
+  components Red Hat's own security data is authoritative. See [jboss-eap.md](jboss-eap.md).
 
 Every other choice (what is queried, what is suppressed, how confident a finding is) follows from this split.
 
@@ -108,14 +109,9 @@ flowchart TD
 
 ## Design decisions
 
-**Per component, not per SBOM, for the source of truth.** One SBOM can mix Red Hat builds and upstream libraries (EAP
-bundles both). Each component is classified on its own, so Red Hat data is never applied to an upstream library.
-Applying the product CPE to every component produces false positives: injecting an EAP CPE into a WildFly SBOM raised
-7 findings to 540.
-
-**Per SBOM, for suppressions.** The WildFly triage rules describe WildFly. If any component is a Red Hat build, the SBOM
-is treated as JBoss EAP and no suppression is applied, or even fetched. Applying a WildFly triage decision to EAP would
-hide vulnerabilities that EAP may still have.
+**Per component, not per SBOM, for the source of truth; per SBOM, for suppressions.** One SBOM can mix Red Hat builds
+and upstream libraries, so each component is classified on its own, and a SBOM with any Red Hat build is treated as EAP
+for the suppressions. The reasons are in [jboss-eap.md](jboss-eap.md#2-classification).
 
 **OSV is the primary source for upstream.** OSV matches the exact ecosystem, package name and version and evaluates the
 affected ranges itself. NVD matches on CPEs, which are fuzzy for Java libraries (the same CPE covers different

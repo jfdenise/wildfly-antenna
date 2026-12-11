@@ -3,8 +3,9 @@
 This document specifies what `wildfly-antenna` reports, and from which source. How the code is organised is in
 [architecture.md](architecture.md). How to run it is in [cli.md](cli.md).
 
-The specification is organised around one distinction: a component is **upstream** or **downstream**. The two are
-scanned with different sources and different strategies, and the sections below keep them apart.
+The specification covers WildFly and the community libraries, scanned from upstream sources. JBoss EAP and the other Red
+Hat built components are scanned differently, and are specified in [jboss-eap.md](jboss-eap.md): the classification of a
+component as upstream or downstream, the product CPE, the Red Hat security data and the VEX analysis.
 
 ## 1. Scope
 
@@ -58,36 +59,10 @@ A manifest scan has no shaded components, as a stream is a single artifact.
 
 ## 2. Upstream and downstream
 
-### 2.1 Classification
-
-The classification is made **per component**. A component is **downstream** when any of these holds:
-
-- it carries its own CPE starting with `cpe:/a:redhat:`;
-- its version or purl contains a Red Hat qualifier, matching `[.-]redhat-\d+` (for example `1.2.3.redhat-00004`).
-
-Every other component is **upstream**.
-
-A downstream component is attributed a **product CPE**, taken from the SBOM: the CPE of the root component, and the
-CPEs of the components of type `framework`. When the product has several layers, the `microprofile` layer is chosen if
-the component location contains the layer prefix and the product name contains `xp` or `microprofile`.
-
-The option `--cpe` overrides the product CPE. Upstream components never receive it, and are not looked up in Red Hat
-data.
-
-### 2.2 Overview
-
-| | Upstream | Downstream |
-|---|---|---|
-| Typical SBOM | WildFly, community libraries | JBoss EAP, Red Hat built libraries |
-| Primary source | OSV.dev | OSV.dev, then Red Hat as authority |
-| Secondary source | NVD by CPE (opt-in fallback) | Red Hat Hydra and CSAF VEX |
-| Who decides whether a CVE applies | OSV, on package and version ranges | Red Hat, through its VEX assessment |
-| Suppressions | WildFly rules, if the whole SBOM is upstream | Never |
-| Fixed version | From OSV fixed events | From the VEX fix for components Red Hat tracks, else OSV |
-| Analysis in output | None | VEX state mapped to a CycloneDX analysis |
-| Confidence | High from OSV, lower from NVD | High |
-
-The sections 3 and 4 detail each side. Section 5 gives the rules that cut across both.
+A component is **upstream** or **downstream**, decided per component. A downstream component is a Red Hat build (JBoss
+EAP): it is recognised by its own `cpe:/a:redhat:` CPE or by a Red Hat qualifier in its version, and Red Hat security
+data is authoritative for it. Every other component is upstream, and is what this specification describes. The rules of
+the downstream components, including the product CPE, are in [jboss-eap.md](jboss-eap.md).
 
 ## 3. Upstream
 
@@ -173,8 +148,8 @@ against NVD. It is not guessed from the artifact name.
 The WildFly team triages the findings of the community scanner and records the CVEs that do not apply in
 `suppressions.yaml`. The scanner applies these decisions.
 
-- **Applies to WildFly only.** The decision is taken per SBOM. If any component is downstream, the SBOM is treated as
-  JBoss EAP: no rule is applied, and the rules are not even fetched.
+- **Applies to WildFly only.** The decision is taken per SBOM. If any component is a Red Hat build, the SBOM is treated
+  as JBoss EAP: no rule is applied, and the rules are not even fetched ([jboss-eap.md](jboss-eap.md#6-suppressions)).
 - Only rules of type `cve-triage` are used. The `cpe-correction` rules (31 at the time of writing) are ignored, since
   findings are not matched by CPE.
 - A rule matches a component through a regular expression on its `package-url` or its `file-path`, and lists the CVEs it
@@ -187,71 +162,8 @@ The WildFly team triages the findings of the community scanner and records the C
 
 ## 4. Downstream
 
-### 4.1 Source of information
-
-1. **OSV.dev**, as for upstream, so that Red Hat built components are not missed.
-2. **Red Hat Security Data API (Hydra)**. `cve.json?package=<artifact>` lists the CVEs Red Hat tracks for a package
-   name.
-3. **Red Hat CSAF VEX**. `https://security.access.redhat.com/data/csaf/v2/vex-feed/<year>/<cve>.json`, one document per
-   CVE, with the state of the CVE per product.
-
-### 4.2 Strategy
-
-OSV compares a version against upstream ranges. For a Red Hat build that is unreliable: Red Hat backports a fix into
-the version it ships, so OSV can report a CVE that is already fixed. Red Hat is the authority for its own builds, and
-the strategy is to **let Red Hat settle or add to what OSV found**.
-
-```mermaid
-flowchart TD
-    A[Downstream component] --> B[OSV findings]
-    A --> C[Red Hat package search<br/>by artifact name]
-    C --> D[CSAF VEX per CVE]
-    D --> E{VEX entry for this<br/>product and component?}
-    E -->|no| F[Ignore]
-    E -->|yes| G[State, advisory, fix]
-    B --> H{Every VEX entry says<br/>fixed or not affected?}
-    G --> H
-    H -->|yes| I[OSV finding dropped,<br/>VEX recorded as resolved / not_affected]
-    H -->|no| J[Finding kept, VEX analysis attached]
-    G --> K[CVE Red Hat tracks that OSV missed:<br/>added with its advisories]
-```
-
-1. **OSV** findings are collected as for upstream (section 3.2, step 1).
-2. **Red Hat package search.** For every distinct artifact name among the downstream components, the CVEs Red Hat lists
-   for the package are collected.
-3. **VEX.** For every such CVE, the VEX document is fetched. Its entries are filtered:
-   - the document must target the component: the component name is compared with the packages of the document,
-     case-insensitively, with `-` and `_` treated alike, and ignoring the prefixes `eap8-`, `eap7-`, `eap-` and `jboss-`;
-   - the entries of the **product** (the CPE of section 2.1) that name the component are selected. An entry belongs to
-     the product if it is about the same stream (`...:8.1`, with or without a platform suffix such as `::el9`) or about
-     the bare major version (`...:8`, used by some older documents). The entries of another stream (`...:8.0`,
-     `...:8.10`, `...:7.4`) do not apply to an `...:8.1` product. A document that does not list the stream of the
-     product is ignored.
-4. **Settling.** An OSV finding on a downstream component is **dropped** when the VEX entries say only *fixed* or
-   *not affected* (the finding is "settled"). If the VEX says anything else, or says nothing about the component, the
-   OSV finding is kept.
-5. **Adding.** A CVE that Red Hat tracks for a component, and that OSV did not report, is added, with the Red Hat
-   advisories (RHSA).
-
-### 4.3 VEX states and the analysis
-
-| VEX state | CycloneDX analysis |
-|---|---|
-| fixed | state `resolved` |
-| not affected | state `not_affected`, justification `code_not_reachable` |
-| fix deferred, will not fix | state `in_triage`, justification `requires_configuration` |
-| under investigation, out of support scope, affected, other | state `in_triage` |
-
-When one CVE has several components with different states, the analysis of the vulnerability keeps the most relevant
-one: `in_triage` over `resolved` over `not_affected`. A CVE is therefore never reported as resolved while a component
-is still in triage.
-
-**Fixed in.** The oldest fixed version newer than the component version. If every fix is older than the component, the
-latest fix (the component already contains a backport).
-
-### 4.4 Suppressions
-
-None. The WildFly triage rules are never applied to a downstream SBOM, nor fetched.
+Specified in [jboss-eap.md](jboss-eap.md): the sources (OSV.dev, Red Hat Hydra and CSAF VEX), the strategy letting Red
+Hat settle or add to the OSV findings, the VEX states and the analysis, and the absence of suppressions.
 
 ## 5. Rules common to both
 
@@ -324,7 +236,7 @@ Each entry of `vulnerabilities`:
 | `references`, `advisories` | Links, and the Red Hat advisories |
 | `ratings`, `cwes` | CVSS ratings, and CWE numbers |
 | `description`, `detail` | |
-| `analysis` | Downstream only, section 4.3 |
+| `analysis` | Downstream only, see [jboss-eap.md](jboss-eap.md#43-vex-states-and-the-analysis) |
 | `published`, `updated` | |
 | `affects` | The components, each with its fixed version |
 | `properties` | Below |
@@ -366,9 +278,10 @@ component present several times at the same place is one row. Cells are truncate
 
 ## 9. Reference results
 
+The results on JBoss EAP are in [jboss-eap.md](jboss-eap.md#8-reference-result).
+
 | SBOM | Components | Result |
 |---|---|---|
-| JBoss EAP 8.1.9.1 | 1007 | 274 CVEs on 221 components, identical to the Python scanner |
 | WildFly | not recorded | 7 CVEs |
 | WildFly bootable JAR | 1187 | 7 CVEs on 6 components, with or without the NVD fallback |
 | Manifest `org.wildfly.channels:wildfly:42.0.1.Final` (+ `wildfly-ee`) | 804 streams (136 + 669, one in both) | 3 CVEs on 2 streams |

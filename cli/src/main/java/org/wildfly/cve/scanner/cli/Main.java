@@ -28,11 +28,13 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 /**
- * Command line entry point: scans a CycloneDX SBOM and writes it enriched with the vulnerabilities found.
+ * Command line entry point: scans a CycloneDX SBOM or a channel manifest and prints the vulnerabilities found, and
+ * writes the SBOM enriched with them.
  */
 @Command(name = "wildfly-antenna", mixinStandardHelpOptions = true, versionProvider = Main.Version.class,
-        description = "Scans a CycloneDX SBOM (compressed or not), the SBOM of an installation or the SBOM embedded in a bootable JAR "
-                + "against Red Hat CSAF VEX data and OSV.dev, and writes the SBOM enriched with the vulnerabilities found.")
+        description = "Scans a CycloneDX SBOM (compressed or not), the SBOM of an installation, the SBOM embedded in a bootable JAR "
+                + "or the streams of a channel manifest (--manifest) against Red Hat CSAF VEX data and OSV.dev. Prints the "
+                + "vulnerabilities found, and writes the SBOM enriched with them (not for a manifest).")
 public final class Main implements Callable<Integer> {
 
     @Parameters(index = "0", arity = "0..1", paramLabel = "SBOM|DIR|JAR",

@@ -1,13 +1,17 @@
 # wildfly-antenna
 
-Scans a WildFly or JBoss EAP distribution for known vulnerabilities, and writes its CycloneDX SBOM enriched with them.
+Scans WildFly and JBoss EAP for known vulnerabilities, and prints them as a table, with a summary by severity. It scans
+what a server **is** (an actual packaged server) and what a server **could be** (a channel manifest). For a packaged
+server it also writes its CycloneDX SBOM, enriched with the vulnerabilities found.
 
 ## It knows how WildFly is packaged
 
 `wildfly-antenna` is not a generic SBOM scanner. It understands how WildFly and JBoss EAP are delivered, so it finds
-the SBOM where WildFly puts it, and it sees the libraries a generic scanner overlooks.
+the SBOM where WildFly puts it, it sees the libraries a generic scanner overlooks, and it can scan the versions a
+channel manifest manages before any server is built.
 
-**Inputs.** Give it whatever you have; it locates the SBOM itself:
+**An actual packaged server.** Give it the server as you have it; it locates the SBOM itself. The findings are printed
+as a table, and the CycloneDX SBOM of the server is also written, enriched with them.
 
 | Input | What it does |
 |---|---|
@@ -15,11 +19,24 @@ the SBOM where WildFly puts it, and it sees the libraries a generic scanner over
 | Compressed SBOM (`sbom.cdx.json.gz`) | Detected by its content, not only its name. |
 | Installation directory | Reads the `sbom.cdx.json` (or `.gz`) at the root of the server. |
 | Bootable JAR | Reads the SBOM embedded in `META-INF/sbom/`. |
-| Channel manifest (`--manifest`) | Resolves the WildFly manifest from Maven, `org.wildfly.channels:wildfly:42.0.1.Final` or just `org.wildfly.channels:wildfly` for the latest final version. The manifests it `requires` (`wildfly-ee`) are followed. No SBOM is written. |
+
+This is the content of a real server: its modules, the artifacts shaded in other artifacts, the npm packages of the
+console. It is the scan to run on what you ship.
+
+**A potential server: a channel manifest.** A WildFly channel manifest is not an SBOM. It is the list of the Maven
+artifacts, with their versions, that WildFly manages: the content a server can have. Give it the Maven coordinates of
+the manifest (`--manifest`), `org.wildfly.channels:wildfly:42.0.1.Final`, or just `org.wildfly.channels:wildfly` for the
+latest final version. The manifest is resolved from Maven, the manifests it `requires` (`wildfly-ee`) are followed, and
+every stream with a fixed version is scanned. The findings are printed as the same table, and no SBOM is written, as
+there is no server.
+
+A manifest tells which versions are vulnerable, so you can act before building a server. It cannot tell what a given
+server contains: whether an artifact is provisioned, or shaded in another one, is known only of an actual server.
 
 **Upstream and downstream.** WildFly (community) and JBoss EAP (Red Hat built) are told apart per component. Upstream
 components are matched through OSV.dev, Red Hat built ones through Red Hat CSAF VEX data, and the WildFly triage
-suppressions apply to WildFly only. The product CPE of an EAP or EAP XP SBOM is taken from the SBOM itself.
+suppressions apply to WildFly only. The product CPE of an EAP or EAP XP SBOM is taken from the SBOM itself. See
+[JBoss EAP](docs/jboss-eap.md). A channel manifest has no product CPE: it is scanned as upstream.
 
 **Shaded and nested artifacts.** A WildFly server ships the same library several times: as a module, and shaded or
 bundled in other artifacts. For example:
@@ -28,15 +45,17 @@ bundled in other artifacts. For example:
 - `hal-console` (`org.jboss.hal:hal-console`), the management console, embeds npm packages such as `bootstrap`,
   `moment` and `uuid`.
 
-Every nested component is scanned, and each shaded copy is reported with the artifact it is shaded in, see
-[Shaded components](#shaded-components) below.
+Every nested component of an actual server is scanned, and each shaded copy is reported with the artifact it is shaded
+in, see [Shaded components](#shaded-components) below.
 
 Matching is on exact package and version. CISA KEV and FIRST EPSS can optionally add exploit data (`--kev`, `--epss`),
 and an optional NVD fallback covers what OSV does not know. On a terminal the findings are colored by severity.
 
 ```bash
 mvn -q install
+# an actual packaged server
 java -jar cli/target/wildfly-antenna.jar bootable-server.jar
+# a potential server: the artifacts a channel manifest manages
 java -jar cli/target/wildfly-antenna.jar --manifest org.wildfly.channels:wildfly
 ```
 
@@ -91,5 +110,6 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
 [Cache](docs/cli.md#cache) for the details and the [specification](docs/specification.md#6-cache) for the rules.
 
 - [Command line](docs/cli.md)
-- [Specification](docs/specification.md): sources and strategy, upstream and downstream
+- [Specification](docs/specification.md): sources and strategy for WildFly and the community libraries
+- [JBoss EAP](docs/jboss-eap.md): Red Hat built components, the product CPE, Red Hat security data
 - [Architecture](docs/architecture.md)

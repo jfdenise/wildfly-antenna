@@ -38,7 +38,7 @@ The input is one of:
 | Installation directory | `/opt/wildfly` | `sbom.cdx.json`, else `sbom.cdx.json.gz`, at the root. |
 | Bootable JAR | `server-bootable.jar` | `META-INF/sbom/sbom.cdx.json`, else `.gz`. |
 
-The scan prints a findings table and writes the enriched SBOM.
+The scan prints a findings table, see [Findings table](#findings-table), and also writes the enriched SBOM.
 
 With `--manifest`, the input is instead one or more WildFly channel manifests, given by their Maven coordinates
 `groupId:artifactId:version`, or `groupId:artifactId` for the latest final version (no Alpha, Beta, CR or SNAPSHOT). They are resolved with the Maven settings of the user (else Maven Central and the Red Hat,
@@ -51,7 +51,7 @@ as a Maven component. No SBOM is written, only the findings table is printed. `-
 |---|---|---|
 | `--manifest GA[V]` | | Scan the streams of a channel manifest, for example `org.wildfly.channels:wildfly:42.0.1.Final`. Without version, the latest final one. Repeatable or comma separated. Replaces the SBOM argument. |
 | `-o`, `--output FILE` | see [Output](#output) | Where to write the enriched SBOM. Not with `--manifest`. |
-| `--cpe CPE` | from the SBOM | Product CPE of the Red Hat build, for example `cpe:/a:redhat:jboss_enterprise_application_platform:8.1`. |
+| `--cpe CPE` | from the SBOM | Product CPE of the Red Hat build, see [jboss-eap.md](jboss-eap.md#3-the-product-cpe). |
 | `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. Applied to WildFly only. |
 | `--no-suppressions` | | Do not apply suppression rules. |
 | `--kev` | off | Add whether each CVE is in the CISA Known Exploited Vulnerabilities catalog. |
@@ -94,8 +94,7 @@ Scan a WildFly SBOM. The WildFly suppression rules are fetched and applied:
 wildfly-antenna sbom.cdx.json
 ```
 
-Scan a JBoss EAP SBOM. No suppression is applied, and Red Hat data settles the findings of the Red Hat built
-components:
+Scan a JBoss EAP SBOM, see [jboss-eap.md](jboss-eap.md):
 
 ```bash
 wildfly-antenna eap-sbom.cdx.json
@@ -151,10 +150,9 @@ Add the CISA KEV and FIRST EPSS exploit data, each one can be used alone:
 wildfly-antenna sbom.cdx.json --kev --epss
 ```
 
-Override the product CPE of the Red Hat build, or scan without the cache:
+Scan without the cache:
 
 ```bash
-wildfly-antenna sbom.cdx.json --cpe cpe:/a:redhat:jboss_enterprise_application_platform:8.1
 wildfly-antenna sbom.cdx.json --no-cache
 ```
 
@@ -185,8 +183,7 @@ COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
   the top level library does not update the copy.
 - `EPSS` appears with `--epss` and `KEV` with `--kev`, when data was found. `EPSS` is the probability of
   exploitation, as a percentage.
-- `ANALYSIS` appears when the SBOM has Red Hat built components. It is the Red Hat assessment: `resolved`,
-  `not_affected` or `in_triage`.
+- `ANALYSIS` appears when the SBOM has Red Hat built components, see [jboss-eap.md](jboss-eap.md#5-what-is-reported).
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains
   that these were matched by CPE and not by exact package and version.
 
@@ -237,6 +234,6 @@ The first scan of a distribution makes many requests. Later scans are served fro
 |---|---|
 | "No META-INF/sbom/sbom.cdx.json or ... found" for a JAR | The JAR has no SBOM at that place. Only these two entries are read. |
 | A new CVE is not reported | The OSV answer is cached for 24 hours. Run with `--no-cache` or a smaller `--cache-max-age`. |
-| Suppressions are not applied | At least one component is a Red Hat build, so the SBOM is treated as EAP. This is intended. |
+| Suppressions are not applied | At least one component is a Red Hat build, so the SBOM is treated as EAP, see [jboss-eap.md](jboss-eap.md#6-suppressions). |
 | Warnings about an unreachable service | The scan continues with the cached copy, or without that source. Use `-v` to see which. |
 | The scan with `--nvd-fallback` seems stuck | NVD is rate limited. Set `NVD_API_KEY`, or wait. |
