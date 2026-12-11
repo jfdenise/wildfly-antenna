@@ -92,9 +92,9 @@ flowchart TD
 ## Design decisions
 
 **Per component, not per SBOM, for the source of truth.** One SBOM can mix Red Hat builds and upstream libraries (EAP
-bundles both). Each component is classified on its own, so Red Hat data is never applied to an upstream library. Applying
-the product CPE to everything (`--cpe-scope all`) is possible but reported to produce false positives: injecting an EAP
-CPE into a WildFly SBOM raised 7 findings to 540.
+bundles both). Each component is classified on its own, so Red Hat data is never applied to an upstream library.
+Applying the product CPE to every component produces false positives: injecting an EAP CPE into a WildFly SBOM raised
+7 findings to 540.
 
 **Per SBOM, for suppressions.** The WildFly triage rules describe WildFly. If any component is a Red Hat build, the SBOM
 is treated as JBoss EAP and no suppression is applied, or even fetched. Applying a WildFly triage decision to EAP would

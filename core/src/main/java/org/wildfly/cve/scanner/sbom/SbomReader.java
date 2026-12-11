@@ -99,7 +99,7 @@ public final class SbomReader {
         final Component root = bom.getMetadata() == null ? null : bom.getMetadata().getComponent();
         final List<ProductCpe> declared = ProductCpes.declared(
                 root == null ? null : root.getCpe(), root == null ? null : root.getName(), frameworks);
-        return new ScannedSbom(bom, List.copyOf(components), new ProductCpes(declared, CpeScope.REDHAT_BUILT));
+        return new ScannedSbom(bom, List.copyOf(components), new ProductCpes(declared));
     }
 
     private static void collect(final List<Component> source, final String parentLocation, final List<SbomComponent> target) {

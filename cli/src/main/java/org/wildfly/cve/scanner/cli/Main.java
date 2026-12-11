@@ -17,7 +17,6 @@ import org.wildfly.cve.scanner.engine.CveScanner;
 import org.wildfly.cve.scanner.engine.ScanOptions;
 import org.wildfly.cve.scanner.engine.ScanResult;
 import org.wildfly.cve.scanner.report.FindingsTable;
-import org.wildfly.cve.scanner.sbom.CpeScope;
 import org.wildfly.cve.scanner.sbom.SbomLocator;
 import org.wildfly.cve.scanner.suppression.SuppressionsSource;
 import picocli.CommandLine;
@@ -48,12 +47,6 @@ public final class Main implements Callable<Integer> {
             description = "The CPE of the product, replacing the ones declared in the SBOM, "
                     + "e.g. cpe:/a:redhat:jboss_enterprise_application_platform:8.1")
     private String cpe;
-
-    @Option(names = "--cpe-scope", paramLabel = "SCOPE", defaultValue = "redhat-built",
-            description = "Which components are checked against Red Hat data using the product CPE: redhat-built "
-                    + "(default; the components with a .redhat-NNNNN version or their own Red Hat CPE, the others are "
-                    + "checked against OSV.dev only) or all.")
-    private String cpeScope;
 
     @Option(names = "--suppressions", paramLabel = "FILE|URL", defaultValue = SuppressionsSource.WILDFLY_DEFAULT,
             description = "The suppressions YAML file or https URL listing the CVEs triaged as not affecting WildFly "
@@ -108,13 +101,6 @@ public final class Main implements Callable<Integer> {
 
     @Override
     public Integer call() throws IOException {
-        final CpeScope scope;
-        try {
-            scope = CpeScope.parse(cpeScope);
-        } catch (IllegalArgumentException e) {
-            System.err.println("Error: " + e.getMessage());
-            return 2;
-        }
         final Path target;
         try {
             target = output != null ? output : defaultOutput(input);
@@ -126,7 +112,6 @@ public final class Main implements Callable<Integer> {
                 .cacheDirectory(noCache ? null : cacheDir)
                 .workers(workers)
                 .timeout(Duration.ofSeconds(timeoutSeconds))
-                .cpeScope(scope)
                 .cpeOverride(cpe)
                 .suppressions(noSuppressions ? null : suppressions)
                 .exploitData(!noExploitData)

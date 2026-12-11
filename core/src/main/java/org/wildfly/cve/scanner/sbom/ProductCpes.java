@@ -24,15 +24,12 @@ import org.wildfly.cve.scanner.model.SbomComponent;
 public final class ProductCpes {
 
     private final List<ProductCpe> cpes;
-    private final CpeScope scope;
 
     /**
      * @param cpes the CPEs of the product, the first without layer being the default
-     * @param scope which components use the product CPEs
      */
-    public ProductCpes(final List<ProductCpe> cpes, final CpeScope scope) {
+    public ProductCpes(final List<ProductCpe> cpes) {
         this.cpes = List.copyOf(cpes);
-        this.scope = scope;
     }
 
     /**
@@ -59,11 +56,10 @@ public final class ProductCpes {
 
     /**
      * @param cpe a CPE to use for the whole product, replacing the declared ones
-     * @param scope which components use the product CPE
      * @return the CPEs
      */
-    public static ProductCpes overridden(final String cpe, final CpeScope scope) {
-        return new ProductCpes(List.of(ProductCpe.of(cpe, "Target Product Override", null)), scope);
+    public static ProductCpes overridden(final String cpe) {
+        return new ProductCpes(List.of(ProductCpe.of(cpe, "Target Product Override", null)));
     }
 
     /**
@@ -71,14 +67,6 @@ public final class ProductCpes {
      */
     public List<ProductCpe> all() {
         return cpes;
-    }
-
-    /**
-     * @param other the scope to apply
-     * @return the same CPEs with another scope
-     */
-    public ProductCpes withScope(final CpeScope other) {
-        return new ProductCpes(cpes, other);
     }
 
     /**
@@ -91,7 +79,7 @@ public final class ProductCpes {
         if (component.cpe().startsWith(ProductCpe.REDHAT_PREFIX)) {
             return Optional.of(ProductCpe.of(component.cpe(), component.name().isEmpty() ? "Component CPE" : component.name(), null));
         }
-        if (scope != CpeScope.ALL && !isRedHatBuilt(component)) {
+        if (!isRedHatBuilt(component)) {
             return Optional.empty();
         }
         return productFor(component);

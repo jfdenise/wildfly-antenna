@@ -137,8 +137,8 @@ public final class CveScanner {
      */
     public ScanResult scan(final ScannedSbom sbom) {
         final ProductCpes cpes = options.cpeOverride() == null
-                ? sbom.productCpes().withScope(options.cpeScope())
-                : ProductCpes.overridden(options.cpeOverride(), options.cpeScope());
+                ? sbom.productCpes()
+                : ProductCpes.overridden(options.cpeOverride());
         log.info("Product CPEs: " + cpes.all().stream().map(ProductCpe::cpe).toList());
 
         List<ComponentScan> scans = lookUpOsv(sbom.components(), cpes);

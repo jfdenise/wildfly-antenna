@@ -45,7 +45,6 @@ The scan prints a findings table and writes the enriched SBOM.
 |---|---|---|
 | `-o`, `--output FILE` | see [Output](#output) | Where to write the enriched SBOM. |
 | `--cpe CPE` | from the SBOM | Product CPE of the Red Hat build, for example `cpe:/a:redhat:jboss_enterprise_application_platform:8.1`. |
-| `--cpe-scope redhat-built\|all` | `redhat-built` | Which components receive the product CPE. `all` is not recommended, it produces false positives. |
 | `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. Applied to WildFly only. |
 | `--no-suppressions` | | Do not apply suppression rules. |
 | `--no-exploit-data` | | Do not query CISA KEV and FIRST EPSS. |
@@ -171,7 +170,6 @@ COMPONENT VERSION CVE SEVERITY [EPSS KEV] FIXED IN [ANALYSIS]
 |---|---|
 | 0 | The scan completed. Vulnerabilities found do not change the exit code. |
 | 1 | Invalid input: the file or directory is missing, has no SBOM, or is not a valid CycloneDX document. Also an unreadable file. |
-| 2 | Invalid `--cpe-scope`. |
 
 ## Cache
 

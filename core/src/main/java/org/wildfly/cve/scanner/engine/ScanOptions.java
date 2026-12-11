@@ -10,7 +10,6 @@ import java.time.Duration;
 import java.util.Objects;
 
 import org.wildfly.cve.scanner.ScanLog;
-import org.wildfly.cve.scanner.sbom.CpeScope;
 
 /**
  * Settings of a scan.
@@ -23,7 +22,6 @@ public final class ScanOptions {
     private final Path cacheDirectory;
     private final int workers;
     private final Duration timeout;
-    private final CpeScope cpeScope;
     private final String cpeOverride;
     private final String suppressions;
     private final boolean exploitData;
@@ -36,7 +34,6 @@ public final class ScanOptions {
         this.cacheDirectory = builder.cacheDirectory;
         this.workers = builder.workers;
         this.timeout = builder.timeout;
-        this.cpeScope = builder.cpeScope;
         this.cpeOverride = builder.cpeOverride;
         this.suppressions = builder.suppressions;
         this.exploitData = builder.exploitData;
@@ -69,13 +66,6 @@ public final class ScanOptions {
      */
     public Duration timeout() {
         return timeout;
-    }
-
-    /**
-     * @return which components use the product CPE
-     */
-    public CpeScope cpeScope() {
-        return cpeScope;
     }
 
     /**
@@ -135,7 +125,6 @@ public final class ScanOptions {
         private Path cacheDirectory;
         private int workers = DEFAULT_WORKERS;
         private Duration timeout = DEFAULT_TIMEOUT;
-        private CpeScope cpeScope = CpeScope.REDHAT_BUILT;
         private String cpeOverride;
         private String suppressions;
         private boolean exploitData = true;
@@ -164,11 +153,6 @@ public final class ScanOptions {
 
         public Builder timeout(final Duration timeout) {
             this.timeout = Objects.requireNonNull(timeout, "timeout");
-            return this;
-        }
-
-        public Builder cpeScope(final CpeScope cpeScope) {
-            this.cpeScope = Objects.requireNonNull(cpeScope, "cpeScope");
             return this;
         }
 

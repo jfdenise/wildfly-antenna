@@ -31,7 +31,6 @@ import org.wildfly.cve.scanner.cache.ResponseCache;
 import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.model.AnalysisState;
 import org.wildfly.cve.scanner.model.VulnerabilityRecord;
-import org.wildfly.cve.scanner.sbom.CpeScope;
 
 /**
  * Scans a small SBOM against canned answers of the services, no network involved.
@@ -101,26 +100,15 @@ class CveScannerTest {
     }
 
     @Test
-    void allScopeChecksUpstreamComponentsWithRedHatData() {
-        final ScanResult result = scan(ScanOptions.builder().cpeScope(CpeScope.ALL).build());
-        assertThat(result.downstreamComponents()).isEqualTo(3);
-        assertThat(services.requested).anyMatch(u -> u.endsWith("package=upstream-lib"))
-                .anyMatch(u -> u.endsWith("package=nested"));
-    }
-
-    @Test
     void sbomWithoutCpeIsOnlyScannedAgainstOsv() throws IOException {
         final String withoutCpe = Files.readString(sbom).replaceAll("(?s)\"metadata\": \\{.*?\\},\\s*\"components\"",
                 "\"components\"");
         Files.writeString(sbom, withoutCpe);
-        for (CpeScope scope : CpeScope.values()) {
-            services.requested.clear();
-            final ScanResult result = scan(ScanOptions.builder().cpeScope(scope).build());
-            assertThat(result.downstreamComponents()).isZero();
-            assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
-                    .containsExactlyInAnyOrder("CVE-2024-1111", "CVE-2024-3333");
-            assertThat(services.requested).noneMatch(u -> u.contains("access.redhat.com"));
-        }
+        final ScanResult result = scan(ScanOptions.builder().build());
+        assertThat(result.downstreamComponents()).isZero();
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-1111", "CVE-2024-3333");
+        assertThat(services.requested).noneMatch(u -> u.contains("access.redhat.com"));
     }
 
     @Test

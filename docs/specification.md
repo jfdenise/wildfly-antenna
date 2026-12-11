@@ -41,9 +41,8 @@ A downstream component is attributed a **product CPE**, taken from the SBOM: the
 CPEs of the components of type `framework`. When the product has several layers, the `microprofile` layer is chosen if
 the component location contains the layer prefix and the product name contains `xp` or `microprofile`.
 
-The option `--cpe` overrides the product CPE. The option `--cpe-scope all` attributes the product CPE to every
-component, upstream ones included. The default is `redhat-built`. `all` is not recommended: on a WildFly SBOM into which
-an EAP CPE was injected, it raised 7 findings to 540.
+The option `--cpe` overrides the product CPE. Upstream components never receive it, and are not looked up in Red Hat
+data.
 
 ### 2.2 Overview
 

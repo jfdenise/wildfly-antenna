@@ -59,11 +59,4 @@ class SbomReaderTest {
         assertThat(sbom.productCpes().resolve(sbom.components().get(0))).isPresent();
         assertThat(sbom.productCpes().resolve(sbom.components().get(1))).isEmpty();
     }
-
-    @Test
-    void allScopeUsesTheProductCpeForEveryComponent() throws IOException {
-        final ScannedSbom sbom = read();
-        final ProductCpes all = sbom.productCpes().withScope(CpeScope.ALL);
-        assertThat(sbom.components()).allSatisfy(c -> assertThat(all.resolve(c)).isPresent());
-    }
 }
