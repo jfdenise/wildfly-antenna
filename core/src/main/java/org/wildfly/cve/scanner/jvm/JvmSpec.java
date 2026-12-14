@@ -5,6 +5,8 @@
 
 package org.wildfly.cve.scanner.jvm;
 
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import org.wildfly.cve.scanner.ScanLog;
@@ -17,6 +19,9 @@ import org.wildfly.cve.scanner.ScanLog;
  * @param parsed the version, parsed
  */
 public record JvmSpec(JvmVendor vendor, String version, JvmVersion parsed) {
+
+    /** Runtimes whose vulnerabilities are not in the OpenJDK advisories: OpenJ9 (IBM Semeru) and GraalVM. */
+    private static final List<String> UNSUPPORTED = List.of("semeru", "openj9", "ibm", "graalvm");
 
     private static final String USAGE = "Expected VENDOR:VERSION.\n"
             + "  VENDOR  one of: " + String.join(", ", JvmVendor.ids()) + "\n"
@@ -33,6 +38,10 @@ public record JvmSpec(JvmVendor vendor, String version, JvmVersion parsed) {
         final int colon = value == null ? -1 : value.indexOf(':');
         if (colon <= 0) {
             throw new IllegalArgumentException(invalid);
+        }
+        if (UNSUPPORTED.contains(value.substring(0, colon).trim().toLowerCase(Locale.ROOT))) {
+            throw new IllegalArgumentException("Invalid --jvm value '" + value + "'. IBM Semeru Runtimes, OpenJ9 and "
+                    + "GraalVM are not supported: their vulnerabilities are not in the OpenJDK advisories.\n" + USAGE);
         }
         final Optional<JvmVendor> vendor = JvmVendor.fromId(value.substring(0, colon));
         final String version = value.substring(colon + 1).trim();
@@ -51,10 +60,23 @@ public record JvmSpec(JvmVendor vendor, String version, JvmVersion parsed) {
      * @return the JVM, empty, after a warning, if its version cannot be read
      */
     public static Optional<JvmSpec> running(final ScanLog log) {
-        return of(System.getProperty("java.vendor"), System.getProperty("java.version"), log);
+        return of(System.getProperty("java.vendor"), System.getProperty("java.vm.name"),
+                System.getProperty("java.version"), log);
     }
 
     static Optional<JvmSpec> of(final String javaVendor, final String javaVersion, final ScanLog log) {
+        return of(javaVendor, null, javaVersion, log);
+    }
+
+    static Optional<JvmSpec> of(final String javaVendor, final String vmName, final String javaVersion,
+            final ScanLog log) {
+        final String runtime = ((javaVendor == null ? "" : javaVendor) + " " + (vmName == null ? "" : vmName))
+                .toLowerCase(Locale.ROOT);
+        if (UNSUPPORTED.stream().anyMatch(runtime::contains)) {
+            log.warn("The JVM is not scanned: " + (vmName == null ? javaVendor : vmName + " (" + javaVendor + ")")
+                    + " is IBM Semeru, OpenJ9 or GraalVM, whose vulnerabilities are not in the OpenJDK advisories");
+            return Optional.empty();
+        }
         final Optional<JvmVersion> parsed = JvmVersion.parse(javaVersion);
         if (parsed.isEmpty()) {
             log.warn("The JVM is not scanned: its version '" + javaVersion + "' is not an OpenJDK version, use --jvm");

@@ -109,6 +109,10 @@ a label. A fix a vendor ships in its own build before the OpenJDK update is not 
 although the build is fixed, and a CVE in a component specific to a vendor is not reported. See
 [the limits](docs/jvm.md#45-limits-specific-to-the-vendor).
 
+**IBM Semeru Runtimes, Eclipse OpenJ9 and GraalVM are not supported.** They do not run the HotSpot VM the OpenJDK
+advisories describe, and IBM publishes no machine readable list of the CVEs that apply to Semeru. A JVM of those is not
+scanned (a warning), and `--jvm semeru:...` is an error. See [why](docs/jvm.md#46-not-supported-ibm-semeru-runtimes-eclipse-openj9-and-graalvm).
+
 Matching is on exact package and version. CISA KEV and FIRST EPSS can optionally add exploit data (`--kev`, `--epss`),
 and an optional NVD fallback covers what OSV does not know. On a terminal the findings are colored by severity.
 

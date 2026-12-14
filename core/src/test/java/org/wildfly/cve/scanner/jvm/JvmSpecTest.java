@@ -66,6 +66,28 @@ class JvmSpecTest {
     }
 
     @Test
+    void semeruOpenJ9AndGraalVmAreNotAcceptedVendors() {
+        for (String value : new String[] { "semeru:21.0.7", "openj9:17.0.16", "IBM:21.0.7", "graalvm:21.0.7" }) {
+            assertThatThrownBy(() -> JvmSpec.parse(value))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Invalid --jvm value '" + value + "'")
+                    .hasMessageContaining("Semeru").hasMessageContaining("not supported")
+                    .hasMessageContaining("temurin, openjdk");
+        }
+    }
+
+    @Test
+    void anOpenJ9OrGraalVmRunningJvmIsNotScannedWithAWarning() {
+        final List<String> warnings = new ArrayList<>();
+        assertThat(JvmSpec.of("IBM Corporation", "Eclipse OpenJ9 VM", "21.0.7", log(warnings))).isEmpty();
+        assertThat(JvmSpec.of("Oracle Corporation", "OpenJDK 64-Bit Server VM Oracle GraalVM 21.0.7", "21.0.7",
+                log(warnings))).isEmpty();
+        assertThat(warnings).hasSize(2).allSatisfy(w -> assertThat(w).contains("not scanned").contains("OpenJ9"));
+        // HotSpot is still scanned
+        assertThat(JvmSpec.of("Eclipse Adoptium", "OpenJDK 64-Bit Server VM", "21.0.7", log(warnings))).isPresent();
+    }
+
+    @Test
     void anUnreadableVersionIsNotScanned() {
         final List<String> warnings = new ArrayList<>();
         assertThat(JvmSpec.of("Eclipse Adoptium", "banana", log(warnings))).isEmpty();

@@ -43,6 +43,8 @@ Vendors:
 | `sapmachine` | SapMachine | community |
 | `redhat` | Red Hat build of OpenJDK | Red Hat |
 
+IBM Semeru Runtimes, Eclipse OpenJ9 and GraalVM are **not supported** (section 4.6): `--jvm semeru:21.0.7` is an error.
+
 A wrong value is an error (exit code 1) that **lists the accepted forms**, for example:
 
 ```
@@ -139,6 +141,8 @@ advisory reference of the finding, and the NVD page as its source.
   `sapmachine`, `oracle`, `openjdk`) is only a label (`jvm:zulu`, `pkg:generic/zulu/openjdk@...`). The result of
   `zulu:21.0.7` and of `temurin:21.0.7` is the same. No advisory feed of a vendor is read.
 - **The result is the OpenJDK one, not the vendor's** (see 4.5 for what it means).
+- **Dependency on a project.** The report is maintained by Adoptium, for Temurin. Its data is the OpenJDK advisories, so
+  it applies to the other OpenJDK vendors, but its availability and its schema (`vers`) are the ones of that repository.
 
 ### 4.5 Limits specific to the vendor
 
@@ -154,9 +158,9 @@ cannot tell what a given vendor shipped.
   can carry the fixes of later advisories under an old version number. Such a JVM is reported with CVEs it does not
   have. The version printed by `java -version` is the only input, and it does not say.
 - **A vendor specific CVE is not reported.** A vulnerability in code that is not OpenJDK source is not in the OpenJDK
-  advisories, so it is missed: the JIT, garbage collectors, class library or installer a vendor adds or replaces (OpenJ9
-  of IBM Semeru, GraalVM, vendor tools and packaging, the bundled native libraries a vendor builds itself). Such vendors
-  are not accepted (`semeru`, `graalvm`), and a listed vendor with its own components is not covered for them either.
+  advisories, so it is missed: a JIT, garbage collector, class library or installer a vendor adds or replaces, vendor
+  tools and packaging, the native libraries a vendor builds itself. A listed vendor with its own components is not
+  covered for them. IBM Semeru and GraalVM are not accepted at all (section 4.6).
 - **A vendor's fix schedule differs.** A vendor can publish a fix later than the OpenJDK update (a build number or release
   date after the advisory). The scan assumes a JVM at or above the OpenJDK fixed version is fixed. Whether the vendor
   shipped that version at all, and when, is not checked.
@@ -169,8 +173,35 @@ cannot tell what a given vendor shipped.
 **How to read a result.** A finding means *the OpenJDK source of that version is affected*. Check the advisory of the
 vendor, and update to the version of the vendor that carries the fix, before concluding the JVM is vulnerable. No finding
 means no OpenJDK advisory lists that version, not that the vendor's build is free of vulnerabilities.
-- **Dependency on a project.** The report is maintained by Adoptium, for Temurin. Its data is the OpenJDK advisories, so
-  it applies to the other OpenJDK vendors, but its availability and its schema (`vers`) are the ones of that repository.
+
+### 4.6 Not supported: IBM Semeru Runtimes, Eclipse OpenJ9 and GraalVM
+
+IBM Semeru Runtimes are built from the OpenJDK class libraries and the **Eclipse OpenJ9** VM, not HotSpot. They are a
+limitation, not a vendor of the table in section 2:
+
+- **`--jvm semeru:...`, `openj9:...`, `ibm:...` and `graalvm:...` are an error** (exit code 1) saying they are not
+  supported.
+- **When the JVM running the scanner is OpenJ9 or GraalVM** (`java.vendor` or `java.vm.name` names it), it is **not
+  scanned**, with a warning. It is not scanned as `openjdk`: the HotSpot result would be wrong for it (HotSpot only CVEs
+  do not apply to OpenJ9, and OpenJ9 CVEs are missing).
+
+**Why.** A Semeru JVM needs the OpenJDK CVEs of its class libraries **filtered** by what applies to OpenJ9, and the OpenJ9
+CVEs, and no source provides both as data a scanner can read. Checked on 2026-12-14:
+
+| Source | Finding | Verdict |
+|---|---|---|
+| NVD, CPE `cpe:2.3:a:eclipse:openj9` | 145 versions in the CPE dictionary, 23 CVEs (2018 to 2026). The Eclipse Foundation is the CNA. | OpenJ9 only (the VM), half of the answer. |
+| NVD, CPE `oracle:openjdk` or `oracle:jdk` | Exact quarterly versions, non-JDK CVEs mixed in (see 4.1). | Not usable (see 4.1). A Semeru version (`21.0.13.0`) is not an OpenJDK one. |
+| OSV.dev | No `eclipse-openj9/openj9` package: the queries by GIT package and by purl answer `{}`. | Nothing. |
+| GitHub security advisories of `eclipse-openj9/openj9` | Listed by the GitHub REST API (for example `GHSA-q393-vr4c-969r`, `CVE-2026-6918`). | OpenJ9 only, and the API is limited to 60 requests per hour without a token. |
+| IBM Semeru consolidated advisory (each OpenJDK and OpenJ9 CVE mapped to the Semeru fix version, HotSpot only CVEs marked "not applicable") | A page on ibm.com. No JSON, CSAF or VEX feed was found: the URLs tried answered 404, or an HTML page. | The authoritative one, but HTML with no stable machine readable format. Not used. |
+
+Without a data feed for the IBM table, a result would be either the HotSpot result (false positives for HotSpot only
+CVEs, OpenJ9 CVEs missing) or the OpenJ9 CVEs of NVD alone (class library CVEs missing). Neither is reported as a result.
+
+**What would make it possible.** A JSON, CSAF or VEX document from IBM mapping each CVE to the Semeru fix versions, with
+the HotSpot only CVEs marked not applicable. The rule would then be the one of the Red Hat case (section 5): the vendor
+data is authoritative, the fixed versions are the Semeru ones, and the OpenJ9 CVEs come from the same table.
 
 ## 5. Red Hat build of OpenJDK case
 
@@ -244,8 +275,8 @@ already downloaded is never downloaded again since it is immutable.
    `LAST_N`, but an out-of-cycle release (`21.0.12.1`) makes that a guess.
 5. **Is it part of the `main` docs.** The Red Hat case belongs to the `eap-doc` branch like the other Red Hat
    documentation. The `main` docs would carry the community case only.
-6. **GraalVM, Semeru and other vendors.** Not accepted for now (not HotSpot/OpenJDK source builds, or a distinct release
-   cycle).
+6. **IBM Semeru, OpenJ9, GraalVM and other vendors.** Not supported, see 4.6. Semeru needs a machine readable IBM
+   advisory (or a parsed HTML page, which is fragile). To check again with IBM.
 7. **Limits of github.com itself.** GitHub documents no limit for the `releases/latest` redirect or for a release asset,
    so a build server with no cache is expected to work, but this was not stress tested. Without the cache, each scan
    downloads about 600 KB.

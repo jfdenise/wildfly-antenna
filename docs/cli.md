@@ -192,7 +192,8 @@ COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN
 - The JVM is listed as a component named `jvm:<vendor>`, with its version, and no `FIXED IN` (the source does not
   give one). A JVM that cannot be scanned is reported by a warning, never as clean. The findings are those of the
   OpenJDK source for every vendor: a fix a vendor made in its own build is not known, see
-  [the limits](jvm.md#45-limits-specific-to-the-vendor).
+  [the limits](jvm.md#45-limits-specific-to-the-vendor). IBM Semeru, OpenJ9 and GraalVM are not supported: the JVM is
+  not scanned (warning), and `--jvm semeru:...` is an error.
 
 Below the table, a summary in the style of `osv-scanner`: the packages affected (a package is counted once, whatever
 its copies, shaded or not), the vulnerabilities by severity, and how many vulnerabilities have a fixed
