@@ -290,13 +290,11 @@ class TemurinVdrClientTest {
     }
 
     @Test
-    void theVendorDoesNotChangeTheCommunityResult() {
+    void adoptiumIsTemurin() {
         final JvmScanner scanner = new JvmScanner(client(), log);
 
-        for (String jvm : new String[] { "temurin:21.0.7", "zulu:21.0.7", "corretto:21.0.7", "oracle:21.0.7" }) {
-            assertThat(scanner.scan(JvmSpec.parse(jvm)).orElseThrow().vulnerabilities())
-                    .extracting(VulnerabilityRecord::id).as(jvm).containsExactly("CVE-2025-0001", "CVE-2026-0002");
-        }
+        assertThat(scanner.scan(JvmSpec.parse("adoptium:21.0.7")).orElseThrow().vulnerabilities())
+                .extracting(VulnerabilityRecord::id).containsExactly("CVE-2025-0001", "CVE-2026-0002");
     }
 
     @Test
@@ -312,8 +310,8 @@ class TemurinVdrClientTest {
     void aRedHatBuildIsNotScannedWithTheCommunityData() {
         final JvmScanner scanner = new JvmScanner(client(), log);
 
-        assertThat(scanner.scan(JvmSpec.parse("redhat:21.0.7"))).isEmpty();
-        assertThat(warnings).singleElement().asString().contains("redhat:21.0.7 not scanned");
+        assertThat(scanner.scan(JvmSpec.parse("redhat:21.0.13.1.2"))).isEmpty();
+        assertThat(warnings).singleElement().asString().contains("redhat:21.0.13.1.2 not scanned");
         assertThat(github.requested).isEmpty();
     }
 

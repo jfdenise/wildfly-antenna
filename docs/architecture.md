@@ -37,7 +37,7 @@ thin front ends over `CveScanner.create(ScanOptions).scan(input, output)`.
 | `nvd` | NVD CVE API client, and the curated Maven artifact to CPE mapping (the NVD fallback). |
 | `suppression` | The WildFly triage rules: loading, expiry, matching. |
 | `exploit` | CISA KEV and FIRST EPSS enrichment. |
-| `jvm` | The JVM (`--jvm`): vendor and version parsing, the Temurin VDR client and the scan of a JVM, see [jvm.md](jvm.md). |
+| `jvm` | The JVM (`--jvm`): vendor and version parsing, the Temurin VDR client and the scan of a community JVM, and the scan of a Red Hat build of OpenJDK from its VEX documents, see [jvm.md](jvm.md). |
 | `engine` | The orchestration: `CveScanner`, `ScanOptions`, `VulnerabilityCorrelator`, `ParallelLookups`. |
 | `cyclonedx` | Writes the result into the CycloneDX document (`SbomEnricher`, `VulnerabilityMapper`). |
 | `report` | The findings table printed by the CLI. |
@@ -68,7 +68,7 @@ flowchart TD
     N -->|no| SUP
     NVD --> SUP[Apply WildFly suppressions]
     SUP --> COR[VulnerabilityCorrelator:<br/>merge into one record per CVE]
-    COR --> JVM[JVM: Temurin VDR]
+    COR --> JVM[JVM: Temurin VDR or Red Hat VEX]
     JVM --> X[KEV + EPSS enrichment]
     X --> W[SbomEnricher: write enriched CycloneDX]
     X --> T[FindingsTable]
@@ -85,7 +85,8 @@ flowchart TD
    mapping, are looked up in NVD by CPE.
 4. **Suppressions.** The WildFly triage rules, applied to OSV and NVD findings.
 5. **Correlate.** `VulnerabilityCorrelator` merges everything into one `VulnerabilityRecord` per CVE.
-6. **JVM (optional).** The OpenJDK vulnerabilities of the JVM of the options, from the Temurin VDR, merged by CVE id
+6. **JVM (optional).** The OpenJDK vulnerabilities of the JVM of the options, from the Temurin VDR (the Red Hat VEX
+   documents of the package for a Red Hat build of OpenJDK), merged by CVE id
    into the records of step 5 and recorded as a `platform` component, see [jvm.md](jvm.md).
 7. **Enrich with exploit data (optional).** CISA KEV and EPSS, each one only when enabled, for the CVE ids found.
 8. **Write.** The CycloneDX `vulnerabilities` array replaces the one in the document, and the scanner is recorded in

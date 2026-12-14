@@ -27,7 +27,7 @@ class JvmSpecTest {
 
     @Test
     void vendorIsCaseInsensitiveAndAdoptiumIsTemurin() {
-        assertThat(JvmSpec.parse("Corretto:11.0.31").vendor()).isEqualTo(JvmVendor.CORRETTO);
+        assertThat(JvmSpec.parse("TEMURIN:11.0.31").vendor()).isEqualTo(JvmVendor.TEMURIN);
         assertThat(JvmSpec.parse("adoptium:17.0.16").vendor()).isEqualTo(JvmVendor.TEMURIN);
     }
 
@@ -37,7 +37,7 @@ class JvmSpecTest {
             assertThatThrownBy(() -> JvmSpec.parse(value))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("Invalid --jvm value '" + value + "'")
-                    .hasMessageContaining("temurin, openjdk, oracle, zulu, corretto, microsoft, liberica, sapmachine, redhat")
+                    .hasMessageContaining("temurin, redhat")
                     .hasMessageContaining("--jvm temurin:21.0.7");
         }
         assertThatThrownBy(() -> JvmSpec.parse(null)).isInstanceOf(IllegalArgumentException.class);
@@ -47,22 +47,66 @@ class JvmSpecTest {
     void mapsTheVendorOfTheRunningJvm() {
         final List<String> warnings = new ArrayList<>();
         assertThat(JvmSpec.of("Eclipse Adoptium", "21.0.7", log(warnings)).get().vendor()).isEqualTo(JvmVendor.TEMURIN);
-        assertThat(JvmSpec.of("Red Hat, Inc.", "17.0.16", log(warnings)).get().vendor()).isEqualTo(JvmVendor.REDHAT);
-        assertThat(JvmSpec.of("Oracle Corporation", "21.0.7", log(warnings)).get().vendor()).isEqualTo(JvmVendor.ORACLE);
-        assertThat(JvmSpec.of("Azul Systems, Inc.", "17.0.16", log(warnings)).get().vendor()).isEqualTo(JvmVendor.ZULU);
-        assertThat(JvmSpec.of("Amazon.com Inc.", "11.0.31", log(warnings)).get().vendor()).isEqualTo(JvmVendor.CORRETTO);
-        assertThat(JvmSpec.of("Microsoft", "21.0.7", log(warnings)).get().vendor()).isEqualTo(JvmVendor.MICROSOFT);
-        assertThat(JvmSpec.of("BellSoft", "21.0.7", log(warnings)).get().vendor()).isEqualTo(JvmVendor.LIBERICA);
-        assertThat(JvmSpec.of("SAP SE", "21.0.7", log(warnings)).get().vendor()).isEqualTo(JvmVendor.SAPMACHINE);
+        assertThat(JvmSpec.of("Red Hat, Inc.", "21.0.13.1.2", log(warnings)).get().vendor()).isEqualTo(JvmVendor.REDHAT);
         assertThat(warnings).isEmpty();
     }
 
     @Test
-    void anUnknownVendorIsScannedAsOpenJdkWithAWarning() {
+    void theRedHatBuildNeedsTheFullVersionOfItsPackage() {
+        final JvmSpec spec = JvmSpec.parse("redhat:21.0.13.1.2");
+        assertThat(spec.feature()).isEqualTo(21);
+        assertThat(spec.display()).isEqualTo("redhat:21.0.13.1.2");
+        assertThat(JvmSpec.parse("redhat:25.0.3.0.9").feature()).isEqualTo(25);
+        // the build of the package is kept for the comparison
+        assertThat(JvmSpec.parse("redhat:21.0.13.1.2-1.0").version()).isEqualTo("21.0.13.1.2-1.0");
+        assertThat(JvmSpec.parse("redhat:21.0.13.1.2-1.0").parsed()).isEqualTo(spec.parsed());
+
+        for (String value : new String[] { "redhat:21", "redhat:21.0.13", "redhat:21.0.13.1", "redhat:21.0.13.1.2.3" }) {
+            assertThatThrownBy(() -> JvmSpec.parse(value))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Invalid --jvm value '" + value + "'")
+                    .hasMessageContaining("full version of its package")
+                    .hasMessageContaining("rpm -q java-21-openjdk")
+                    .hasMessageContaining("--jvm redhat:21.0.13.1.2");
+        }
+    }
+
+    @Test
+    void theRedHatBuildBefore21IsNotScanned() {
+        for (String value : new String[] { "redhat:17.0.17.0.10", "redhat:11.0.29.0.7", "redhat:8u452" }) {
+            assertThatThrownBy(() -> JvmSpec.parse(value))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Invalid --jvm value '" + value + "'")
+                    .hasMessageContaining("21 and later");
+        }
+    }
+
+    @Test
+    void aRunningRedHatJvmWithoutThePackageVersionIsNotScannedWithAWarning() {
         final List<String> warnings = new ArrayList<>();
-        final JvmSpec spec = JvmSpec.of("Acme Corp", "21.0.7", log(warnings)).get();
-        assertThat(spec.vendor()).isEqualTo(JvmVendor.OPENJDK);
-        assertThat(warnings).singleElement().asString().contains("Acme Corp");
+        // java.version is the one of the source: 21.0.13, not 21.0.13.1.2
+        assertThat(JvmSpec.of("Red Hat, Inc.", "21.0.13", log(warnings))).isEmpty();
+        assertThat(JvmSpec.of("Red Hat, Inc.", "17.0.16", log(warnings))).isEmpty();
+        assertThat(warnings).hasSize(2).allSatisfy(w -> assertThat(w).contains("not scanned").contains("--jvm redhat:"));
+    }
+
+    @Test
+    void aRunningJvmOfAnotherVendorIsNotScannedWithAWarning() {
+        final List<String> warnings = new ArrayList<>();
+        for (String vendor : new String[] { "Acme Corp", "Oracle Corporation", "Azul Systems, Inc.", "Amazon.com Inc." }) {
+            assertThat(JvmSpec.of(vendor, "21.0.7", log(warnings))).as(vendor).isEmpty();
+        }
+        assertThat(warnings).hasSize(4).allSatisfy(w -> assertThat(w).contains("not scanned").contains("not supported"));
+    }
+
+    @Test
+    void theOtherVendorsAreNotAcceptedByTheOption() {
+        for (String value : new String[] { "oracle:21.0.7", "openjdk:21.0.7", "zulu:21.0.7", "corretto:21.0.7" }) {
+            assertThatThrownBy(() -> JvmSpec.parse(value))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Invalid --jvm value '" + value + "'")
+                    .hasMessageContaining("temurin, redhat");
+        }
     }
 
     @Test
@@ -72,7 +116,7 @@ class JvmSpecTest {
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("Invalid --jvm value '" + value + "'")
                     .hasMessageContaining("Semeru").hasMessageContaining("not supported")
-                    .hasMessageContaining("temurin, openjdk");
+                    .hasMessageContaining("temurin, redhat");
         }
     }
 

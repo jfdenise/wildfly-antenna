@@ -55,7 +55,7 @@ as a Maven component. No SBOM is written, only the findings table is printed. `-
 | `--no-suppressions` | | Do not apply suppression rules. |
 | `--kev` | off | Add whether each CVE is in the CISA Known Exploited Vulnerabilities catalog. |
 | `--epss` | off | Add the FIRST EPSS probability of exploitation of each CVE. |
-| `--jvm VENDOR:VERSION` | the JVM running the scanner | The JVM the server runs on, whose OpenJDK vulnerabilities are reported, for example `temurin:21.0.7`. See [JVM vulnerabilities](jvm.md). An invalid value is an error. |
+| `--jvm VENDOR:VERSION` | the JVM running the scanner | The JVM the server runs on, whose OpenJDK vulnerabilities are reported, for example `temurin:21.0.7`. For the Red Hat build of OpenJDK (21 and later) the version is the one of its package, `redhat:21.0.13.1.2` (`rpm -q java-21-openjdk`). See [JVM vulnerabilities](jvm.md). An invalid value is an error. |
 | `--no-jvm` | | Do not scan a JVM. Not with `--jvm`. |
 | `--nvd-fallback` | off | Query NVD for components OSV found nothing for. |
 | `--cpe-mappings FILE\|URL` | bundled mapping | Maven artifact to CPE mapping used by `--nvd-fallback`. |
@@ -189,11 +189,13 @@ COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN
   exploitation, as a percentage.
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains
   that these were matched by CPE and not by exact package and version.
-- The JVM is listed as a component named `jvm:<vendor>`, with its version, and no `FIXED IN` (the source does not
-  give one). A JVM that cannot be scanned is reported by a warning, never as clean. The findings are those of the
-  OpenJDK source for every vendor: a fix a vendor made in its own build is not known, see
-  [the limits](jvm.md#45-limits-specific-to-the-vendor). IBM Semeru, OpenJ9 and GraalVM are not supported: the JVM is
-  not scanned (warning), and `--jvm semeru:...` is an error.
+- The JVM is listed as a component named `jvm:<vendor>`, with its version, and no `FIXED IN` for Temurin (the source
+  does not give one). A JVM that cannot be scanned is reported by a warning, never as clean. The findings for Temurin are
+  those of the OpenJDK source: a fix Adoptium made in its own build is not known, see
+  [the limits](jvm.md#45-limits-specific-to-the-vendor). Only Temurin and the Red Hat build are supported: a running JVM
+  of another vendor is not scanned (warning), and `--jvm zulu:...` or `--jvm semeru:...` is an error. A running Red Hat
+  build of OpenJDK is not scanned either (warning), `java -version` does not give the version of its package: use
+  `--jvm redhat:<version of the package>`.
 
 Below the table, a summary in the style of `osv-scanner`: the packages affected (a package is counted once, whatever
 its copies, shaded or not), the vulnerabilities by severity, and how many vulnerabilities have a fixed

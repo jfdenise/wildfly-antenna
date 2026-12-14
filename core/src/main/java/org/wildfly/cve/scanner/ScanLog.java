@@ -45,5 +45,15 @@ public interface ScanLog {
      */
     void warn(String message);
 
+    /**
+     * Reports a mistake of the user that leaves something unscanned, such as a JVM version that does not exist. A log
+     * can make it stand out, by default it is a warning.
+     *
+     * @param message the message
+     */
+    default void invalid(final String message) {
+        warn(message);
+    }
+
     void debug(String message);
 }

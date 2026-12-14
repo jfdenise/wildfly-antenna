@@ -95,6 +95,13 @@ public final class JvmVersion implements Comparable<JvmVersion> {
     }
 
     /**
+     * @return the number of segments, {@code 5} for {@code 21.0.13.1.2}
+     */
+    public int size() {
+        return segments.size();
+    }
+
+    /**
      * Compares the segments numerically, a missing segment being {@code 0}: {@code 25} equals {@code 25.0.0}, and
      * {@code 21.0.13.0.3} is above {@code 21.0.13}.
      */

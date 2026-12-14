@@ -27,6 +27,7 @@ import org.wildfly.cve.scanner.util.Json;
  * <p>
  * Only the community builds are scanned: the vulnerabilities of the VDR are the ones of the OpenJDK source, whatever
  * the vendor of the build, but a Red Hat build backports fixes, so the version of the source tells nothing about it.
+ * The Red Hat build is scanned by {@link RedHatJvmScanner}.
  */
 public final class JvmScanner {
 
@@ -63,7 +64,8 @@ public final class JvmScanner {
      */
     public Optional<Findings> scan(final JvmSpec spec) {
         if (spec.vendor().redHat()) {
-            log.warn("JVM " + spec.display() + " not scanned: the Red Hat build of OpenJDK is not supported yet");
+            log.warn("JVM " + spec.display() + " not scanned: the community data does not apply to the Red Hat build of "
+                    + "OpenJDK, which backports fixes");
             return Optional.empty();
         }
         final TemurinVdr report;
@@ -87,7 +89,7 @@ public final class JvmScanner {
         return Optional.of(new Findings(jvm, vulnerabilities));
     }
 
-    private static SbomComponent component(final JvmSpec spec) {
+    static SbomComponent component(final JvmSpec spec) {
         final String purl = "pkg:generic/" + spec.vendor().id() + "/openjdk@" + spec.version();
         return new SbomComponent(purl, "jvm", spec.vendor().id(), spec.version(), purl, "", Ecosystem.OTHER, "");
     }

@@ -44,6 +44,12 @@ class JvmVersionTest {
     }
 
     @Test
+    void countsTheSegments() {
+        assertThat(v("21.0.13.1.2").size()).isEqualTo(5);
+        assertThat(v("21.0.13").size()).isEqualTo(3);
+    }
+
+    @Test
     void rejectsWhatIsNotAVersion() {
         for (String value : new String[] { "", "lts", "21.x", "21..7", "u452", "-21", "21.0.7.", null }) {
             assertThat(JvmVersion.parse(value)).as(String.valueOf(value)).isEmpty();

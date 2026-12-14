@@ -11,18 +11,11 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * The vendors of OpenJDK builds that can be scanned. The community builds share the vulnerabilities of the OpenJDK
- * source they are built from, the Red Hat build has its own.
+ * The vendors of OpenJDK builds that can be scanned: Eclipse Temurin, scanned with the Temurin VDR, and the Red Hat
+ * build of OpenJDK, which has its own data.
  */
 public enum JvmVendor {
     TEMURIN("temurin", "adoptium", "adoptopenjdk"),
-    OPENJDK("openjdk"),
-    ORACLE("oracle"),
-    ZULU("zulu", "azul"),
-    CORRETTO("corretto", "amazon"),
-    MICROSOFT("microsoft"),
-    LIBERICA("liberica", "bellsoft"),
-    SAPMACHINE("sapmachine", "sap se"),
     REDHAT("redhat", "red hat");
 
     private final String id;

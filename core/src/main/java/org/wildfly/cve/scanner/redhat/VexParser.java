@@ -70,7 +70,7 @@ public final class VexParser {
         return new VexDocument(cve, List.copyOf(entries), Set.copyOf(targeted), metadata);
     }
 
-    private static void collectProducts(final JsonNode branch, final Map<String, String> productCpes) {
+    static void collectProducts(final JsonNode branch, final Map<String, String> productCpes) {
         final JsonNode product = branch.path("product");
         final String id = Json.text(product, "product_id");
         final String cpe = Json.text(product.path("product_identification_helper"), "cpe");
@@ -82,10 +82,10 @@ public final class VexParser {
         }
     }
 
-    private record Remediation(String category, String details, String advisory) {
+    record Remediation(String category, String details, String advisory) {
     }
 
-    private static Map<String, Remediation> remediations(final JsonNode vulnerability) {
+    static Map<String, Remediation> remediations(final JsonNode vulnerability) {
         final Map<String, Remediation> remediations = new HashMap<>();
         for (JsonNode remediation : vulnerability.path("remediations")) {
             final String url = Json.text(remediation, "url");
@@ -163,7 +163,7 @@ public final class VexParser {
         return names;
     }
 
-    private static VexState state(final String category, final Remediation remediation) {
+    static VexState state(final String category, final Remediation remediation) {
         switch (category) {
             case "fixed":
                 return VexState.FIXED;
@@ -189,7 +189,7 @@ public final class VexParser {
         }
     }
 
-    private static VexMetadata metadata(final String cve, final JsonNode document, final JsonNode vulnerability) {
+    static VexMetadata metadata(final String cve, final JsonNode document, final JsonNode vulnerability) {
         final String title = Json.text(vulnerability, "title");
         String summary = "";
         String description = "";

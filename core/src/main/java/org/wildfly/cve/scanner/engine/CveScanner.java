@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.cyclonedx.exception.GeneratorException;
+import org.wildfly.cve.scanner.LookupException;
 import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.cache.CacheBucket;
 import org.wildfly.cve.scanner.cache.DiskResponseCache;
@@ -38,8 +39,12 @@ import org.wildfly.cve.scanner.nvd.NvdVulnerability;
 import org.wildfly.cve.scanner.osv.OsvClient;
 import org.wildfly.cve.scanner.osv.OsvQuery;
 import org.wildfly.cve.scanner.osv.OsvVulnerability;
+import org.wildfly.cve.scanner.jvm.AdoptiumReleases;
 import org.wildfly.cve.scanner.jvm.JvmScanner;
+import org.wildfly.cve.scanner.jvm.JvmSpec;
+import org.wildfly.cve.scanner.jvm.RedHatJvmScanner;
 import org.wildfly.cve.scanner.jvm.TemurinVdrClient;
+import org.wildfly.cve.scanner.redhat.OpenJdkVex;
 import org.wildfly.cve.scanner.redhat.RedHatSecurityClient;
 import org.wildfly.cve.scanner.redhat.VexDocument;
 import org.wildfly.cve.scanner.sbom.ProductCpes;
@@ -181,8 +186,9 @@ public final class CveScanner {
         if (options.jvm() == null) {
             return null;
         }
-        final TemurinVdrClient vdr = new TemurinVdrClient(http, cache, log, options.cacheMaxAge());
-        final JvmScanner.Findings findings = new JvmScanner(vdr, log).scan(options.jvm()).orElse(null);
+        final JvmScanner.Findings findings = options.jvm().vendor().redHat()
+                ? scanRedHatJvm(options.jvm())
+                : scanTemurinJvm(options.jvm());
         if (findings == null) {
             return null;
         }
@@ -196,6 +202,76 @@ public final class CveScanner {
             }
         }
         return findings;
+    }
+
+    /**
+     * Scans an Eclipse Temurin JVM with the community data, once its release and, from
+     * {@link AdoptiumReleases#FIRST_CHECKED}, its version are known to exist.
+     *
+     * @return the findings, {@code null}, after a warning, if the version does not exist or the data is not available
+     */
+    private JvmScanner.Findings scanTemurinJvm(final JvmSpec jvm) {
+        final Set<AdoptiumReleases.Release> releases;
+        try {
+            releases = new AdoptiumReleases(http, cache, log, options.cacheMaxAge()).releases(jvm.feature());
+        } catch (LookupException e) {
+            // The data of the vulnerabilities is what the scan needs, a list that cannot be read is not a reason
+            log.warn("The version of the JVM " + jvm.display() + " could not be checked: " + e.getMessage());
+            return scanTemurinVulnerabilities(jvm);
+        }
+        if (releases.isEmpty()) {
+            log.invalid("JVM " + jvm.display() + " not scanned: Eclipse Temurin has no release " + jvm.feature()
+                    + " known to Adoptium, check the version (see 'java -version')");
+            return null;
+        }
+        if (jvm.feature() >= AdoptiumReleases.FIRST_CHECKED
+                && !AdoptiumReleases.contains(releases, jvm.parsed(), jvm.build())) {
+            log.invalid("JVM " + jvm.display() + " not scanned: " + jvm.version() + " is not a version of Eclipse Temurin "
+                    + jvm.feature() + " known to Adoptium, check the version (see 'java -version')");
+            return null;
+        }
+        return scanTemurinVulnerabilities(jvm);
+    }
+
+    private JvmScanner.Findings scanTemurinVulnerabilities(final JvmSpec jvm) {
+        return new JvmScanner(new TemurinVdrClient(http, cache, log, options.cacheMaxAge()), log).scan(jvm).orElse(null);
+    }
+
+    /**
+     * Scans the Red Hat build of OpenJDK: the CVEs Red Hat tracks for the package of its release, then what their VEX
+     * documents say about the stream. The community data does not apply, Red Hat backports fixes.
+     *
+     * @return the findings, {@code null}, after a warning, if Red Hat cannot be asked: a JVM that is not scanned is
+     *         never reported as free of vulnerabilities
+     */
+    private JvmScanner.Findings scanRedHatJvm(final JvmSpec jvm) {
+        final String packageName = "java-" + jvm.feature() + "-openjdk";
+        final Set<String> cves;
+        final Map<String, OpenJdkVex> documents;
+        try {
+            cves = redHat.findCves(packageName);
+            documents = lookups.run(cves, cve -> redHat.fetchOpenJdkVex(cve).orElse(null),
+                    "Red Hat OpenJDK VEX document", CacheBucket.OPENJDK_VEX, options.documentMaxAge());
+        } catch (LookupException e) {
+            log.warn("JVM " + jvm.display() + " not scanned: Red Hat security data is not available: " + e.getMessage());
+            return null;
+        }
+        if (cves.isEmpty()) {
+            log.warn("JVM " + jvm.display() + " not scanned: Red Hat knows no CVE of " + packageName);
+            return null;
+        }
+        if (documents.size() < cves.size()) {
+            // The lookups that failed were warned about, the answer is incomplete
+            log.warn("JVM " + jvm.display() + ": " + (cves.size() - documents.size()) + " of the " + cves.size()
+                    + " CVEs of " + packageName + " could not be read, the vulnerabilities of the JVM are incomplete");
+        }
+        if (!RedHatJvmScanner.isKnownBuild(jvm, documents)) {
+            log.invalid("JVM " + jvm.display() + " not scanned: " + jvm.version() + " is not a build of the Red Hat build of "
+                    + "OpenJDK " + jvm.feature() + " that fixes a vulnerability, check the version of the package "
+                    + "(see 'rpm -q " + packageName + "')");
+            return null;
+        }
+        return new RedHatJvmScanner(log).scan(jvm, documents);
     }
 
     /**

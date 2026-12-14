@@ -6,7 +6,7 @@
 that matter for it:
 
 - **Scans a provisioned server**, from the CycloneDX SBOM that WildFly generates during provisioning.
-- **Scans the JVM the server runs on** (Temurin, Zulu, Corretto and other OpenJDK builds), by default the JVM that runs
+- **Scans the JVM the server runs on** (Eclipse Temurin and the Red Hat build of OpenJDK), by default the JVM that runs
   the scanner, or the one given with `--jvm`. See [JVM vulnerabilities](docs/jvm.md).
 - **Applies the triage decisions** of the WildFly team.
 - **Scans before the server exists**, from a WildFly channel manifest.
@@ -101,17 +101,26 @@ Every nested component of an actual server is scanned, and each shaded copy is r
 in, see [Shaded components](#shaded-components) below.
 
 **The JVM.** The JVM a server runs on is not in its SBOM. The scan also reports the OpenJDK vulnerabilities of the JVM
-running the scanner, or of the one given with `--jvm temurin:21.0.7` (`--no-jvm` to skip it), from the Temurin
-Vulnerability Disclosure Report. See [JVM vulnerabilities](docs/jvm.md).
+running the scanner, or of the one given with `--jvm` (`--no-jvm` to skip it). Two vendors are supported: Eclipse Temurin
+(`--jvm temurin:21.0.7`), scanned with the Temurin Vulnerability Disclosure Report, and the Red Hat build of OpenJDK
+(`--jvm redhat:21.0.13.1.2`). See [JVM vulnerabilities](docs/jvm.md).
 
-The result is **the one of the OpenJDK source, whatever the vendor**: the vendor (Temurin, Zulu, Corretto, ...) is only
-a label. A fix a vendor ships in its own build before the OpenJDK update is not known, so such a CVE is reported
-although the build is fixed, and a CVE in a component specific to a vendor is not reported. See
+**The Red Hat build of OpenJDK** (21 and later) is scanned with the Red Hat VEX documents of its package instead, as Red
+Hat backports fixes. `java -version` does not show the version of the package, so it is given in full with
+`--jvm redhat:21.0.13.1.2` (`rpm -q java-21-openjdk`), and compared with the builds that fix each CVE. See
+[the Red Hat case](docs/jvm.md#5-red-hat-build-of-openjdk-case).
+
+The result for Temurin is **the one of the OpenJDK source**. A fix Adoptium ships in its own build before the OpenJDK
+update is not known, so such a CVE is reported although the build is fixed. See
 [the limits](docs/jvm.md#45-limits-specific-to-the-vendor).
 
-**IBM Semeru Runtimes, Eclipse OpenJ9 and GraalVM are not supported.** They do not run the HotSpot VM the OpenJDK
-advisories describe, and IBM publishes no machine readable list of the CVEs that apply to Semeru. A JVM of those is not
-scanned (a warning), and `--jvm semeru:...` is an error. See [why](docs/jvm.md#46-not-supported-ibm-semeru-runtimes-eclipse-openj9-and-graalvm).
+**The version must exist.** A Temurin release that does not exist is not scanned, and from release 17 a version that is not a release of Temurin (Adoptium list), or not a build
+of the Red Hat package that fixes a CVE, is **not scanned** (a warning), never reported clean. See
+[the check](docs/jvm.md#47-the-version-must-exist).
+
+**The other vendors are not supported** (Oracle JDK, Zulu, Corretto, Microsoft, Liberica, SapMachine, IBM Semeru
+Runtimes, Eclipse OpenJ9, GraalVM): a running JVM of those is not scanned (a warning), and `--jvm zulu:...` is an error.
+See [why](docs/jvm.md#46-not-supported-ibm-semeru-runtimes-eclipse-openj9-and-graalvm).
 
 Matching is on exact package and version. CISA KEV and FIRST EPSS can optionally add exploit data (`--kev`, `--epss`),
 and an optional NVD fallback covers what OSV does not know. On a terminal the findings are colored by severity.
@@ -159,6 +168,8 @@ down does not stop a scan.
   | `osv_vuln` | OSV advisory documents | 7 times `--cache-max-age` |
   | `kev`, `epss`, `nvd` | Exploit data and NVD answers, when requested | 24 hours |
   | `openjdk_vdr` | The Temurin VDR (JVM scan) | a release is kept, the latest one is looked up every 24 hours |
+  | `openjdk_releases` | The Adoptium list of the Temurin versions of a release, to check the version of a Temurin JVM | `--cache-max-age`, stale copy used on failure |
+  | `openjdk_vex` | The Red Hat VEX documents of OpenJDK, reduced to the streams 21 and later (JVM scan) | 7 times `--cache-max-age` |
   | `suppressions` | WildFly triage rules, refetched at every scan | last copy used as a fallback |
 
 A scan can therefore miss a vulnerability published within the last 24 hours, if the package was scanned in between.

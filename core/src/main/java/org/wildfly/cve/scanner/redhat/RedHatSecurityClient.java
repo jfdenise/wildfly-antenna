@@ -86,6 +86,19 @@ public final class RedHatSecurityClient {
                 .map(node -> VexParser.parse(cve, node));
     }
 
+    /**
+     * Fetches what the VEX document of a CVE says about the Red Hat build of OpenJDK. The document is cached reduced to
+     * that, it is 1.5 MB.
+     *
+     * @param cve the CVE id, such as {@code CVE-2025-30698}
+     * @return the reduced document, empty if Red Hat publishes none for this CVE
+     * @throws org.wildfly.cve.scanner.LookupException if the request fails
+     */
+    public Optional<OpenJdkVex> fetchOpenJdkVex(final String cve) {
+        return CachedFetch.get(cache, CacheBucket.OPENJDK_VEX, cve, documentMaxAge, log,
+                () -> download(cve).map(node -> OpenJdkVex.reduce(cve, node))).map(OpenJdkVex::fromReduced);
+    }
+
     private Optional<JsonNode> download(final String cve) {
         final String[] parts = cve.split("-");
         if (parts.length < 3) {

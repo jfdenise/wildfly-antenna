@@ -92,9 +92,10 @@ public final class Main implements Callable<Integer> {
 
     @Option(names = "--jvm", paramLabel = "VENDOR:VERSION", description = "The JVM the server runs on, whose OpenJDK "
             + "vulnerabilities are reported (default: the JVM running the scanner). VENDOR is one of: "
-            + "temurin, openjdk, oracle, zulu, corretto, microsoft, liberica, sapmachine. VERSION is the one of "
-            + "'java -version', e.g. temurin:21.0.7, corretto:11.0.31, zulu:8u452. The Red Hat build of OpenJDK "
-            + "(redhat) is not supported yet.")
+            + "temurin, redhat. VERSION is the one "
+            + "of 'java -version', e.g. temurin:21.0.7, temurin:17.0.16. For the Red Hat build of "
+            + "OpenJDK (21 and later), the full version of its package is needed, as 'java -version' does not show "
+            + "it ('rpm -q java-21-openjdk'), e.g. redhat:21.0.13.1.2 or redhat:21.0.13.1.2-1.0 with the build.")
     private String jvm;
 
     @Option(names = "--no-jvm", description = "Do not scan the JVM.")
@@ -198,7 +199,7 @@ public final class Main implements Callable<Integer> {
     }
 
     private ScanOptions scanOptions() {
-        final ConsoleLog log = new ConsoleLog(System.err, verbose);
+        final ConsoleLog log = new ConsoleLog(System.err, verbose, color());
         return ScanOptions.builder()
                 .cacheDirectory(noCache ? null : cacheDir)
                 .cacheMaxAge(Duration.ofHours(cacheMaxAgeHours))
@@ -250,12 +251,17 @@ public final class Main implements Callable<Integer> {
     }
 
     private static final class ConsoleLog implements ScanLog {
+        private static final String RED = "\u001b[31m";
+        private static final String RESET = "\u001b[0m";
+
         private final PrintStream out;
         private final boolean verbose;
+        private final boolean color;
 
-        private ConsoleLog(final PrintStream out, final boolean verbose) {
+        private ConsoleLog(final PrintStream out, final boolean verbose, final boolean color) {
             this.out = out;
             this.verbose = verbose;
+            this.color = color;
         }
 
         @Override
@@ -273,6 +279,12 @@ public final class Main implements Callable<Integer> {
         @Override
         public void warn(final String message) {
             out.println("Warning: " + message);
+        }
+
+        /** In red, on a terminal. */
+        @Override
+        public void invalid(final String message) {
+            out.println(color ? RED + "Warning: " + message + RESET : "Warning: " + message);
         }
 
         @Override

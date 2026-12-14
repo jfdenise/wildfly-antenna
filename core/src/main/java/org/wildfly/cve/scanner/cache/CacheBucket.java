@@ -26,7 +26,11 @@ public enum CacheBucket {
     /** NVD answer listing the CVEs of a CPE name. */
     NVD("nvd"),
     /** Temurin VDR (OpenJDK vulnerabilities) of a release, reduced to the fields used, and the tag of the latest one. */
-    OPENJDK_VDR("openjdk_vdr");
+    OPENJDK_VDR("openjdk_vdr"),
+    /** Red Hat CSAF VEX document of a CVE, reduced to the OpenJDK 21 and later streams, a few KB instead of 1.5 MB. */
+    OPENJDK_VEX("openjdk_vex"),
+    /** The versions of the Temurin releases of a feature release, from the Adoptium API. */
+    OPENJDK_RELEASES("openjdk_releases");
 
     private final String directory;
 

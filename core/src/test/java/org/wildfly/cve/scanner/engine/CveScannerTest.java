@@ -46,6 +46,25 @@ class CveScannerTest {
 
     private FakeServices services;
     private Path sbom;
+    private final List<String> warnings = new ArrayList<>();
+
+    /** A log keeping the warnings in {@link #warnings}. */
+    private ScanLog recording() {
+        return new ScanLog() {
+            @Override
+            public void info(final String message) {
+            }
+
+            @Override
+            public void warn(final String message) {
+                warnings.add(message);
+            }
+
+            @Override
+            public void debug(final String message) {
+            }
+        };
+    }
 
     @BeforeEach
     void setUp() throws IOException {
@@ -414,7 +433,7 @@ class CveScannerTest {
         services.documents.put(VDR_RELEASES + "download/" + VDR_TAG + "/" + VDR_TAG + ".json", MAPPER.readTree("""
                 {"vulnerabilities": [
                   {"id": "CVE-2024-3333", "description": "also in the JDK", "published": "2024-07-16T00:00:00+00:00",
-                   "affects": [{"ref": "pkg:github/openjdk/jdk", "versions": [{"range": "vers:generic/21.0.9|17.0.17"}]}],
+                   "affects": [{"ref": "pkg:github/openjdk/jdk", "versions": [{"range": "vers:generic/21.0.9|17.0.17|11.0.30"}]}],
                    "ratings": []},
                   {"id": "CVE-2026-0002", "description": "jdk only", "published": "2026-01-20T00:00:00+00:00",
                    "affects": [{"ref": "pkg:github/openjdk/jdk", "versions": [{"range": "vers:generic/21.0.9"}]}],
@@ -424,12 +443,118 @@ class CveScannerTest {
                 """));
     }
 
+    /** The Adoptium list of the Temurin releases of a feature release. */
+    private void adoptium(final int feature, final String... openjdkVersions) {
+        final ObjectNode root = JsonNodeFactory.instance.objectNode();
+        final ArrayNode array = root.putArray("versions");
+        for (String version : openjdkVersions) {
+            array.addObject().put("openjdk_version", version);
+        }
+        services.documents.put("https://api.adoptium.net/v3/info/release_versions?release_type=ga&page_size=100"
+                + "&sort_order=DESC&version=%5B" + feature + "," + (feature + 1) + ")", root);
+    }
+
     private static java.util.stream.Stream<JsonNode> stream(final JsonNode array) {
         return java.util.stream.StreamSupport.stream(array.spliterator(), false);
     }
 
     private static org.wildfly.cve.scanner.jvm.JvmSpec jvm(final String value) {
         return org.wildfly.cve.scanner.jvm.JvmSpec.parse(value);
+    }
+
+    private static final String OPENJDK_21_CPE = "cpe:/a:redhat:openjdk:21";
+
+    /** The VEX document of an OpenJDK CVE: stream 21 fixed in the given builds. */
+    private static JsonNode openJdkVex(final String cve, final String... fixedBuilds) throws IOException {
+        final StringBuilder fixed = new StringBuilder();
+        for (String build : fixedBuilds) {
+            fixed.append(fixed.length() == 0 ? "" : ",")
+                    .append("\"openjdk-21:java-21-openjdk.portable.jdk.x86_64.tar.xz-0:").append(build).append("\"");
+        }
+        return MAPPER.readTree("""
+                {"product_tree": {"branches": [{"product": {"product_id": "openjdk-21",
+                    "product_identification_helper": {"cpe": "%s"}}}]},
+                 "vulnerabilities": [{"cve": "%s", "notes": [{"category": "description", "text": "Description of %s"}],
+                    "product_status": {"fixed": [%s]},
+                    "remediations": [{"category": "vendor_fix", "url": "https://access.redhat.com/errata/RHSA-2026:1",
+                        "product_ids": [%s]}]}]}
+                """.formatted(OPENJDK_21_CPE, cve, cve, fixed, fixed));
+    }
+
+    @Test
+    void aRedHatJvmIsScannedWithTheVexDocumentsOfItsPackage() throws IOException {
+        // CVE-2024-3333 is also reported by OSV on a library
+        services.packageCves("java-21-openjdk", "CVE-2024-3333", "CVE-2026-0003", "CVE-2026-0004", "CVE-2026-0005");
+        services.vex("CVE-2024-3333", openJdkVex("CVE-2024-3333", "21.0.13.1.2-1.0"));
+        services.vex("CVE-2026-0003", openJdkVex("CVE-2026-0003", "21.0.11.0.10-1"));
+        services.vex("CVE-2026-0004", openJdkVex("CVE-2026-0004", "21.0.10.0.7-1"));
+        services.vex("CVE-2026-0005", openJdkVex("CVE-2026-0005", "21.0.12.0.7-1"));
+
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("redhat:21.0.11.0.10")).build());
+
+        assertThat(result.jvm()).isNotNull();
+        // 0003 is fixed in this very version and 0004 before it: not affected
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333", "CVE-2026-0005");
+        assertThat(result.affectedComponents()).contains(result.jvm());
+        final VulnerabilityRecord jdkOnly = find(result, "CVE-2026-0005");
+        assertThat(jdkOnly.affected()).singleElement().satisfies(a -> {
+            assertThat(a.bomRef()).isEqualTo(result.jvm().bomRef());
+            assertThat(a.fixedVersion()).isEqualTo("21.0.12.0.7-1");
+        });
+        assertThat(jdkOnly.analysis().state()).isEqualTo(AnalysisState.IN_TRIAGE);
+        // the CVE the library has is one record, the JVM is added to it
+        assertThat(find(result, "CVE-2024-3333").affected()).extracting(a -> a.bomRef())
+                .contains(result.jvm().bomRef()).hasSize(2);
+        assertThat(services.requested).anyMatch(u -> u.endsWith("package=java-21-openjdk"));
+    }
+
+    @Test
+    void aRedHatJvmFixedByItsBuildHasNoFindings() throws IOException {
+        services.packageCves("java-21-openjdk", "CVE-2026-0003", "CVE-2026-0006");
+        services.vex("CVE-2026-0003", openJdkVex("CVE-2026-0003", "21.0.11.0.10-1"));
+        services.vex("CVE-2026-0006", openJdkVex("CVE-2026-0006", "21.0.13.1.2-1.0"));
+
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("redhat:21.0.13.1.2")).build());
+
+        assertThat(result.jvm()).isNotNull();
+        assertThat(result.affectedComponents()).doesNotContain(result.jvm());
+    }
+
+    @Test
+    void anUnreachableRedHatLeavesTheRedHatJvmUnscanned() {
+        services.failing.add("package=java-21-openjdk");
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("redhat:21.0.11.0.10")).build());
+
+        assertThat(result.jvm()).isNull();
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+    }
+
+    @Test
+    void aRedHatJvmThatIsNoKnownBuildIsNotScanned() throws IOException {
+        services.packageCves("java-21-openjdk", "CVE-2026-0003", "CVE-2026-0004");
+        services.vex("CVE-2026-0003", openJdkVex("CVE-2026-0003", "21.0.11.0.10-1"));
+        services.vex("CVE-2026-0004", openJdkVex("CVE-2026-0004", "21.0.13.1.2-1.0"));
+
+        final ScanResult invented = scan(ScanOptions.builder().jvm(jvm("redhat:21.0.12.3.4")).log(recording()).build());
+
+        assertThat(invented.jvm()).isNull();
+        assertThat(invented.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+        assertThat(warnings).anyMatch(w -> w.contains("redhat:21.0.12.3.4 not scanned")
+                && w.contains("is not a build of the Red Hat build of OpenJDK 21"));
+    }
+
+    @Test
+    void aRedHatJvmDoesNotUseTheCommunityData() throws IOException {
+        vdr();
+        services.packageCves("java-21-openjdk", "CVE-2026-0003");
+        services.vex("CVE-2026-0003", openJdkVex("CVE-2026-0003", "21.0.11.0.10-1", "21.0.13.1.2-1.0"));
+
+        scan(ScanOptions.builder().jvm(jvm("redhat:21.0.11.0.10")).build());
+
+        assertThat(services.requested).noneMatch(u -> u.contains("temurin-vdr-generator"));
     }
 
     @Test
@@ -443,6 +568,7 @@ class CveScannerTest {
     @Test
     void jvmVulnerabilitiesAreAddedAndSharedOnesAreNotListedTwice() throws IOException {
         vdr();
+        adoptium(21, "21.0.13+9-LTS", "21.0.7+6-LTS");
         final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.7")).build());
 
         assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
@@ -460,8 +586,84 @@ class CveScannerTest {
     }
 
     @Test
+    void aTemurinJvmThatDoesNotExistIsNotScanned() throws IOException {
+        vdr();
+        adoptium(21, "21.0.13+9-LTS", "21.0.7+6-LTS", "21+35-LTS");
+
+        final ScanResult beyond = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.99")).log(recording()).build());
+        final ScanResult between = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.8")).log(recording()).build());
+
+        assertThat(beyond.jvm()).isNull();
+        assertThat(between.jvm()).isNull();
+        assertThat(between.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+        assertThat(warnings).anyMatch(w -> w.contains("temurin:21.0.8 not scanned")
+                && w.contains("not a version of Eclipse Temurin 21"));
+        assertThat(services.requested).noneMatch(u -> u.contains("temurin-vdr-generator"));
+    }
+
+    @Test
+    void aTemurinJvmIsFoundWhateverTheNotationOfItsVersion() throws IOException {
+        vdr();
+        adoptium(21, "21.0.13.1+2-LTS", "21+35-LTS");
+
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+2-LTS")).build()).jvm()).isNotNull();
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1")).build()).jvm()).isNotNull();
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21")).build()).jvm()).isNotNull();
+    }
+
+    @Test
+    void theBuildOfATemurinJvmMustExist() throws IOException {
+        vdr();
+        adoptium(21, "21.0.13.1+2-LTS", "21.0.13+9-LTS");
+
+        // The notation of the release, the same without the suffix, and the numbers only
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+2-LTS")).build()).jvm()).isNotNull();
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+2")).build()).jvm()).isNotNull();
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1")).build()).jvm()).isNotNull();
+
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+100")).log(recording()).build());
+
+        assertThat(result.jvm()).isNull();
+        assertThat(warnings).anyMatch(w -> w.contains("temurin:21.0.13.1+100 not scanned")
+                && w.contains("not a version of Eclipse Temurin 21"));
+    }
+
+    @Test
+    void onlyTheReleaseOfATemurinJvmIsCheckedBefore17() throws IOException {
+        vdr();
+        adoptium(11, "11.0.33.1+1", "11.0.12+7");
+
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:11.0.99")).log(recording()).build()).jvm()).isNotNull();
+        assertThat(warnings).noneMatch(w -> w.contains("known to Adoptium"));
+    }
+
+    @Test
+    void aTemurinReleaseThatDoesNotExistIsNotScanned() throws IOException {
+        vdr();
+
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:2")).log(recording()).build());
+
+        assertThat(result.jvm()).isNull();
+        assertThat(warnings).anyMatch(w -> w.contains("temurin:2 not scanned") && w.contains("no release 2"));
+        assertThat(services.requested).noneMatch(u -> u.contains("temurin-vdr-generator"));
+    }
+
+    @Test
+    void aTemurinJvmIsScannedWithAWarningWhenItsVersionCannotBeChecked() throws IOException {
+        vdr();
+        services.failing.add("api.adoptium.net");
+
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.7")).log(recording()).build());
+
+        assertThat(result.jvm()).isNotNull();
+        assertThat(warnings).anyMatch(w -> w.contains("could not be checked"));
+    }
+
+    @Test
     void aJvmBeyondTheLastAffectedVersionHasNoFindings() throws IOException {
         vdr();
+        adoptium(21, "21.0.10+7-LTS");
         final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.10")).build());
 
         assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
@@ -483,6 +685,7 @@ class CveScannerTest {
     @Test
     void theJvmIsRecordedInTheEnrichedSbom() throws IOException {
         vdr();
+        adoptium(21, "21.0.7+6-LTS");
         final Path output = dir.resolve("out.json");
         final ScanResult result = new CveScanner(ScanOptions.builder().jvm(jvm("temurin:21.0.7")).build(), services,
                 ResponseCache.disabled()).scan(dir, output);

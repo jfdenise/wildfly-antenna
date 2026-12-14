@@ -58,7 +58,8 @@ A manifest scan has no shaded components, as a stream is a single artifact.
 
 1. **OSV.dev** (primary). `https://api.osv.dev`.
 2. **NVD CVE API 2.0** (fallback, only with `--nvd-fallback`). `https://services.nvd.nist.gov/rest/json/cves/2.0`.
-3. **Temurin VDR** (the JVM, see [jvm.md](jvm.md)). `https://github.com/adoptium/temurin-vdr-generator`.
+3. **Temurin VDR** (the JVM, see [jvm.md](jvm.md)). `https://github.com/adoptium/temurin-vdr-generator`. A Red Hat
+   build of OpenJDK uses the Red Hat VEX documents of its package instead.
 4. **WildFly suppression rules** (filter). By default
    `https://raw.githubusercontent.com/wildfly-security/wildfly-sca-scanner/main/suppressions/suppressions.yaml`.
 
@@ -213,6 +214,7 @@ its data was found.
 | A service throttles the client (HTTP 403 or 429) | The request is retried up to 5 times, waiting for `Retry-After` or with an exponential backoff (1 s, 2 s, 4 s, 8 s). The lookups still refused are reported by **one** warning telling that the results are incomplete. The answers already obtained are cached, so running the scan again completes them. |
 | KEV, EPSS or NVD unreachable | Stale cache copy, else nothing, with a warning. |
 | Temurin VDR unreachable | Stale cache copy, else the JVM is reported as not scanned, with a warning, never as clean. |
+| Red Hat security data unreachable, for a Red Hat JVM | The JVM is reported as not scanned, with a warning, never as clean. VEX documents that cannot be read are warned about, the result is incomplete. |
 | Suppressions URL unreachable | Last cached copy, else none, with a warning. |
 | Local file given by the user missing or invalid | Error. |
 
@@ -228,6 +230,8 @@ Under `--cache-dir` (default `~/.wildfly-antenna-cache`). `--no-cache` disables 
 | `osv_vuln` | OSV advisory documents | 7 times `--cache-max-age`, stale copy used on failure |
 | `kev`, `epss`, `nvd` | Exploit data, NVD answers | 24 hours, stale copy used on failure |
 | `openjdk_vdr` | The Temurin VDR, reduced | keyed by release, the latest release is looked up again after 24 hours |
+| `openjdk_releases` | The Adoptium list of the Temurin versions of a feature release (17 and later) | `--cache-max-age`, stale copy used on failure |
+| `openjdk_vex` | The Red Hat VEX documents of OpenJDK, reduced to the streams 21 and later | 7 times `--cache-max-age`, stale copy used on failure |
 | `suppressions` | Rules fetched from a URL | refetched each scan, last copy as fallback |
 
 Expiry is by file modification time.

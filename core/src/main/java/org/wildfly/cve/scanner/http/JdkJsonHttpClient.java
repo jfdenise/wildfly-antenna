@@ -5,15 +5,19 @@
 
 package org.wildfly.cve.scanner.http;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.zip.GZIPInputStream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,8 +30,26 @@ import org.wildfly.cve.scanner.LookupException;
  * few times on server errors and I/O errors. When the server throttles the client ({@code 429}, or {@code 403} that
  * Red Hat returns when it gets too many requests) the request is retried more times, waiting for the delay of the
  * {@code Retry-After} header or else with an exponential backoff.
+ * <p>
+ * Responses are requested gzip compressed and decompressed here: the JDK client does not do it, and some documents (the
+ * Red Hat VEX documents of OpenJDK, 1.5 MB) are 25 times smaller compressed.
  */
 public final class JdkJsonHttpClient implements JsonHttpClient {
+
+    /** The body as text, decompressed when the server answers with a gzip {@code Content-Encoding}. */
+    static final HttpResponse.BodyHandler<String> TEXT = info -> {
+        final String encoding = info.headers().firstValue("Content-Encoding").orElse("");
+        if (!encoding.equalsIgnoreCase("gzip") && !encoding.equalsIgnoreCase("x-gzip")) {
+            return HttpResponse.BodyHandlers.ofString().apply(info);
+        }
+        return HttpResponse.BodySubscribers.mapping(HttpResponse.BodySubscribers.ofByteArray(), compressed -> {
+            try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    };
 
     private static final int MAX_ATTEMPTS = 3;
     private static final long RETRY_DELAY_MILLIS = 500;
@@ -107,6 +129,7 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
         return HttpRequest.newBuilder(uri)
                 .timeout(timeout)
                 .header("Accept", "application/json")
+                .header("Accept-Encoding", "gzip")
                 .header("User-Agent", userAgent);
     }
 
@@ -121,7 +144,7 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
         int maxAttempts = MAX_ATTEMPTS;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                final HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                final HttpResponse<String> response = client.send(request, TEXT);
                 final int status = response.statusCode();
                 if (status == 404 || (status >= 200 && status < 300) || (acceptRedirect && status >= 300 && status < 400)) {
                     return response;
