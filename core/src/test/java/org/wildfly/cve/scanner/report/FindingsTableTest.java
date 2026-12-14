@@ -62,6 +62,24 @@ class FindingsTableTest {
     }
 
     @Test
+    void aZeroImpactVulnerabilityIsCountedAsNoneNotUnknown() {
+        final SbomComponent moment = component("b", "", "moment", "2.30.1");
+        final VulnerabilityRecord none = new VulnerabilityRecord("CVE-2026-0001", SourceRef.redHat("CVE-2026-0001"))
+                .addRating(new SeverityRating(new SourceRef(SourceRef.NVD, ""), 0.0, Severity.NONE,
+                        ScoringMethod.CVSS_V3, null))
+                .addAffected(new AffectedComponent("b", "2.30.1"));
+        final VulnerabilityRecord unknown = new VulnerabilityRecord("CVE-2026-0002", SourceRef.redHat("CVE-2026-0002"))
+                .addAffected(new AffectedComponent("b", "2.30.1"));
+        final ScanResult result = new ScanResult(10, 0, List.of(none, unknown), List.of(moment));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        assertThat(lines).anyMatch(l -> l.startsWith("moment") && l.contains("CVE-2026-0001") && l.contains("none"));
+        assertThat(lines).contains(
+                "Total 1 package affected by 2 known vulnerabilities (0 Critical, 0 High, 0 Medium, 0 Low, 1 None, 1 Unknown).");
+    }
+
+    @Test
     void hidesTheAnalysisWhenNoComponentIsCheckedAgainstRedHat() {
         final SbomComponent moment = component("b", "", "moment", "2.30.1");
         final VulnerabilityRecord vulnerability = new VulnerabilityRecord("CVE-2026-17495",

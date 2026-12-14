@@ -210,6 +210,7 @@ public final class ScanOptions {
          * @return this builder
          */
         public Builder cacheMaxAge(final Duration cacheMaxAge) {
+            Objects.requireNonNull(cacheMaxAge, "cacheMaxAge");
             if (cacheMaxAge.isNegative() || cacheMaxAge.isZero()) {
                 throw new IllegalArgumentException("The cache max age must be positive");
             }

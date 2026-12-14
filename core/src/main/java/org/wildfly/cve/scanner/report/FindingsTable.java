@@ -153,16 +153,18 @@ public final class FindingsTable {
     /**
      * The summary, in the style of osv-scanner: the packages (distinct name and version, a copy shaded in another
      * component is not counted again), the vulnerabilities by severity, and how many vulnerabilities have a fixed
-     * version.
+     * version. The two lines are short and are not folded at the width of the table.
      */
     private static List<String> summary(final ScanResult result, final List<String[]> rows, final boolean color) {
         final long packages = rows.stream().map(r -> r[0] + ":" + r[1]).distinct().count();
         final List<VulnerabilityRecord> vulnerabilities = result.vulnerabilities();
         final Map<Severity, Long> bySeverity = vulnerabilities.stream()
                 .collect(Collectors.groupingBy(FindingsTable::highestSeverity, Collectors.counting()));
+        // A rating of score 0 is "none" in the table: it has its own count, shown when there is one, not "Unknown"
+        final long none = bySeverity.getOrDefault(Severity.NONE, 0L);
         final long unknown = bySeverity.entrySet().stream()
                 .filter(e -> e.getKey() != Severity.CRITICAL && e.getKey() != Severity.HIGH
-                        && e.getKey() != Severity.MEDIUM && e.getKey() != Severity.LOW)
+                        && e.getKey() != Severity.MEDIUM && e.getKey() != Severity.LOW && e.getKey() != Severity.NONE)
                 .mapToLong(Map.Entry::getValue).sum();
         final long fixable = vulnerabilities.stream()
                 .filter(v -> v.affected().stream().anyMatch(a -> a.fixedVersion() != null)).count();
@@ -177,7 +179,7 @@ public final class FindingsTable {
                                 severityStyle(Severity.MEDIUM), color)
                         + ", " + count(bySeverity.getOrDefault(Severity.LOW, 0L), "Low", severityStyle(Severity.LOW),
                                 color)
-                        + ", " + unknown + " Unknown).",
+                        + (none > 0 ? ", " + none + " None" : "") + ", " + unknown + " Unknown).",
                 plural(fixable, "vulnerability", "vulnerabilities") + " can be fixed.");
     }
 

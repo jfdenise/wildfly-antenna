@@ -125,7 +125,11 @@ final class ParallelLookups {
         return results;
     }
 
-    /** Reports in the order of the counts, whichever worker completes. */
+    /**
+     * Reports in the order of the counts, whichever worker completes. It counts the lookups finished for the entries
+     * that were not fresh in the cache, whatever the outcome: downloaded, failed, or answered from the last cached copy
+     * when the download failed (that one is also reported by a warning).
+     */
     private void reportDownloaded(final int[] done, final int step, final int total, final String plural) {
         synchronized (done) {
             final int count = ++done[0];

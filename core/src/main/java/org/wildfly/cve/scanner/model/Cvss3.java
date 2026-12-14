@@ -28,7 +28,7 @@ public final class Cvss3 {
             return Optional.empty();
         }
         final Map<String, String> metrics = new HashMap<>();
-        for (String part : vector.substring("CVSS:3.x/".length()).split("/")) {
+        for (String part : vector.substring(vector.indexOf('/') + 1).split("/")) {
             final int colon = part.indexOf(':');
             if (colon <= 0) {
                 return Optional.empty();

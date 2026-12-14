@@ -37,4 +37,10 @@ class ScanOptionsTest {
         assertThatThrownBy(() -> ScanOptions.builder().cacheMaxAge(Duration.ofHours(-1)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void maxAgeMustNotBeNull() {
+        assertThatThrownBy(() -> ScanOptions.builder().cacheMaxAge(null))
+                .isInstanceOf(NullPointerException.class).hasMessage("cacheMaxAge");
+    }
 }
