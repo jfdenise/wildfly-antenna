@@ -78,6 +78,13 @@ these rules and applies them natively: a suppressed finding is removed from the 
 stops applying when its `until` date has passed. Use `--suppressions FILE|URL` for your own rules, or `--no-suppressions`
 to see everything. See the [specification](docs/specification.md#24-suppression-policy).
 
+**NVD mapping, updated for each WildFly release.** NVD identifies a library by CPE, not by Maven coordinates. The
+optional NVD fallback (`--nvd-fallback`) therefore relies on a curated mapping from `groupId:artifactId` to NVD CPE
+(`vendor:product`), bundled with the scanner, in which every artifact is listed with its actual `groupId:artifactId`.
+This mapping is updated for each new WildFly release, from the artifacts of that release, so that the libraries it adds
+are looked up in NVD. An artifact absent from the mapping is not asked to NVD. See
+[The CPE mapping](docs/specification.md#23-the-cpe-mapping).
+
 **Shaded and nested artifacts.** A WildFly server ships the same library several times: as a module, and shaded or
 bundled in other artifacts. For example:
 
@@ -142,3 +149,81 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
 - [Command line](docs/cli.md)
 - [Specification](docs/specification.md): sources and strategy
 - [Architecture](docs/architecture.md)
+
+## CPE mapping tool
+
+`tools/cpe-mapping` builds `wildfly-antenna-cpe-mapping.jar`, a shaded jar that checks the CPE mapping against an
+SBOM and the NVD CPE dictionary:
+
+```
+java -jar tools/cpe-mapping/target/wildfly-antenna-cpe-mapping.jar SBOM.cdx.json \
+    --mapping core/src/main/resources/cpe-mappings.yaml [--update] [--all] [--no-search]
+```
+
+The mapping file has three sections, each sorted by `groupId`, then `artifactId`, and an artifact is in one only:
+`mappings` (what the scanner uses), `notMapped` (artifacts looked at and not mapped, with the reason) and `toCheck`
+(artifacts nobody has decided about yet, with candidate products). The scanner ignores the last two.
+
+- It looks up, for each `vendor:product` of the artifacts found in the SBOM (every one with `--all`), whether NVD still
+  has a CPE for it. Export `NVD_API_KEY` to ask every 0.7 s instead of every 6.5 s (it must be exported: `source` of a
+  file without `export` is not enough).
+- A product NVD has deprecated in favour of another one is reported, and replaced in the file with `--update`. The
+  comments and the order of the file are kept, a target software (`grpc:grpc:java`) is kept.
+- A product that is no longer in the dictionary, or deprecated without a replacement, is reported and never changed:
+  it needs a decision.
+- A product asked about several versions is reported, so that an artifact versioned on its own is noticed
+  (`resteasy-tracing-api`).
+- An artifact of the SBOM that is in none of the three sections is **new**. For each one, the tool searches the NVD CPE
+  dictionary for products whose name looks alike (`--no-search` only lists them). With `--update`, it adds the artifact
+  to `toCheck`, in its sorted place, with the candidates, and never to `mappings`: a name that looks alike is not proof
+  (`jakarta.json.bind-api` finds `isc:bind`, the DNS server). Most candidates are unrelated.
+- At the end, the tool prints the artifacts to check: for each one, confirm the product and that the artifact is
+  versioned like the product, then move it to `mappings` or to `notMapped` with the reason.
+- An NVD answer `429` for a search leaves the artifact out of `toCheck`, it is reported as not searched: run again.
+- The exit status is 0 if the mapping is up to date for the SBOM, 1 if something has to be replaced or looked at, 2 if
+  the tool could not run.
+
+## TODO tasks
+
+- **For each WildFly release, update the CPE mapping** (`core/src/main/resources/cpe-mappings.yaml`) with the latest
+  released WildFly SBOM: run the [CPE mapping tool](#cpe-mapping-tool) with `--update`, then check each artifact it
+  lists, and move it to `mappings` only if it has a CPE in the NVD dictionary and its version is the one of the project
+  of the CPE, else to `notMapped`. Every artifact is listed with its actual `groupId:artifactId`, a wildcard is
+  rejected. See [The CPE mapping](docs/specification.md#23-the-cpe-mapping).
+- **Cover all the feature-packs of a release, not only two manifests.** The streams to map are those of all the
+  feature-packs listed for the release in
+  [wildfly-galleon-feature-packs](https://github.com/wildfly/wildfly-galleon-feature-packs/tree/release/42.0.1.Final),
+  while the current mapping was built from the streams of `org.wildfly.channels:wildfly` and
+  `org.wildfly.channels:wildfly-ee` only.
+- **Provide a tool listing the `groupId:artifactId` of a release.** Getting the list of all the artifacts to map by hand
+  does not scale. A dedicated tool should resolve the feature-packs and manifests of a WildFly release, list every
+  `groupId:artifactId` with its version, and report those that no mapping entry covers.
+  The [CPE mapping tool](#cpe-mapping-tool) does it for the artifacts of one SBOM, not for the feature-packs of a
+  release.
+- **Look up every unmapped artifact in the NVD dictionary, not only the ones that look likely.** The keyword search of
+  the CPE dictionary (`keywordSearch`) needs words separated by spaces: `commons io` finds `apache:commons_io`, while
+  `commons-io` finds nothing. For the 494 streams of the two 42.0.1.Final manifests that had no entry, a keyword
+  search per artifact and a check of the candidates found only `yawkat:lz4_java` (`at.yawk.lz4:lz4-java`) and the
+  `google:protobuf-java` of `protobuf-java-util`, now mapped. A keyword search that finds nothing does not prove NVD has
+  no product, repeat it with a direct `cpeMatchString` query on the vendor and product when in doubt.
+- **Check the target software of the CPEs that several languages share.** A CPE such as `grpc:grpc` is used by the C
+  core, Go, Node.js and Java alike. Without a target software, a gRPC-Go CVE is reported against a Java artifact: with
+  `io.grpc:grpc-api` 1.70.0, CVE-2026-33186 (gRPC-Go) is found. A mapping value can end with it
+  (`"io.grpc:grpc-api": "grpc:grpc:java"`) and NVD then ignores the entries that name another language. Only
+  `grpc:grpc` is handled: on the current CVEs of the mapped products, the others name no language (`*` only). This can
+  change when NVD records a new CVE, or when a new artifact is mapped to a product that several languages share
+  (`google:protobuf`, which holds the C++, Python and Ruby CVEs, is not `protobuf-java`). Each release, check the
+  products that are added, and re-check the existing ones. The `*` and `-` entries of `grpc:grpc` remain, they can be
+  C core CVEs, and no NVD CVE names `target_sw=java` for it, so a real grpc-java CVE can only be found through them.
+- **Find a source for the artifacts NVD has no CPE for, such as Narayana.** The NVD fallback matches on a CPE, and the
+  NVD CPE dictionary has no product for Narayana (`org.jboss.narayana.*`, 24 artifacts in the bootable server SBOM,
+  also `org.jboss.narayana.rts` in the manifests): no `narayana`, `arjuna` or `jbossxts` product, and eight
+  vendor and product guesses (`redhat:narayana`, `jboss:jbossts` and others) return no CPE. NVD has one CVE that
+  mentions Narayana, CVE-2024-8447 (a denial of service in the LRA Coordinator), but it is `Deferred` with no
+  configuration, so no CPE names a version and a scan that matches on a CPE cannot find it. OSV has nothing for the
+  Narayana artifacts tried. This is the state of the data today, not a permanent fact: re-check when NVD enriches the
+  CVE or adds a product. Until then these artifacts are reported as clean, which means unknown, not safe. Another source
+  is needed, for instance the Red Hat advisories (CSAF VEX), which the scanner only uses for Red Hat builds.
+- **Store the suppression list in the scanner.** The WildFly suppression rules are fetched from
+  `wildfly-security/wildfly-sca-scanner` at every scan. At some point the list will be maintained per WildFly version:
+  the rules can then be bundled with the scanner, one set per version, instead of being fetched.

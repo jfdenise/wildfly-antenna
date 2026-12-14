@@ -328,6 +328,34 @@ class CveScannerTest {
     }
 
     @Test
+    void nvdFallbackReportsItsProgress() throws IOException {
+        nvdAnswer("CVE-2024-9999");
+        final List<String> progress = new ArrayList<>();
+        scan(ScanOptions.builder().nvdFallback(true).cpeMappings(cpeMappings()).log(new ScanLog() {
+            @Override
+            public void info(final String message) {
+            }
+
+            @Override
+            public void progress(final String message) {
+                progress.add(message);
+            }
+
+            @Override
+            public void warn(final String message) {
+            }
+
+            @Override
+            public void debug(final String message) {
+            }
+        }).build());
+
+        assertThat(progress).anyMatch(m -> m.startsWith("Asking NVD about 1 components") && m.contains("at least 7 s")
+                && m.contains("NVD_API_KEY"));
+        assertThat(progress).contains("  NVD lookups: 1/1 (100%)");
+    }
+
+    @Test
     void failedLookupsAreSkipped() {
         services.failing.add("CVE-2024-2222");
         final ScanResult result = scan(ScanOptions.builder().build());

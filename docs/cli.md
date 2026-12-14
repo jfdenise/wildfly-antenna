@@ -129,7 +129,8 @@ Use your own CPE mapping for the NVD fallback:
 wildfly-antenna sbom.cdx.json --nvd-fallback --cpe-mappings ./cpe-mappings.yaml
 ```
 
-The file has this format. A trailing `*` is a prefix, and the longest match wins:
+The file has this format. Every key is an actual `groupId:artifactId`: a wildcard (`*`) is rejected, so that an
+artifact added later to a project, with a version of its own, is never mapped by accident:
 
 ```yaml
 mappings:
@@ -216,8 +217,8 @@ The first scan of a distribution makes many requests. Later scans are served fro
 | Scan | Cold | Warm |
 |---|---|---|
 | OSV only (default) | depends on the number of components, the requests run in parallel | seconds |
-| With `--nvd-fallback`, no key | about 5 minutes for 48 lookups, the NVD limit is 5 requests per 30 seconds | NVD answers are cached 24 hours |
-| With `--nvd-fallback`, with `NVD_API_KEY` | at least 0.7 s per NVD lookup | NVD answers are cached 24 hours |
+| With `--nvd-fallback`, no key | about 7 minutes for 63 lookups (WildFly manifest), the NVD limit is 5 requests per 30 seconds | NVD answers are cached 24 hours |
+| With `--nvd-fallback`, with `NVD_API_KEY` | at least 0.7 s per NVD lookup, about 35 s measured for 45 lookups | NVD answers are cached 24 hours |
 
 ## Troubleshooting
 

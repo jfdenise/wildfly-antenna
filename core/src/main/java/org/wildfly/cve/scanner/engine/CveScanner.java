@@ -256,12 +256,27 @@ public final class CveScanner {
         if (distinct.isEmpty()) {
             return scans;
         }
-        log.progress("Asking NVD about " + distinct.size() + " components OSV.dev reports nothing for");
+        final int missing = (int) distinct.stream().filter(cpe -> !nvd.isCached(cpe)).count();
+        if (missing == 0) {
+            log.progress("Asking NVD about " + distinct.size() + " components OSV.dev reports nothing for (all cached)");
+        } else {
+            final long seconds = (nvd.requestInterval().multipliedBy(missing).toMillis() + 999) / 1000;
+            log.progress("Asking NVD about " + distinct.size() + " components OSV.dev reports nothing for ("
+                    + (distinct.size() - missing) + " cached), at least " + seconds + " s for the " + missing
+                    + " requests, NVD limits their rate"
+                    + (options.nvdApiKey() == null ? " (set NVD_API_KEY to make it faster)" : ""));
+        }
+        final int step = Math.max(1, missing / 10);
         final Map<String, List<NvdVulnerability>> byCpe = new LinkedHashMap<>();
         int done = 0;
+        int downloaded = 0;
         for (String cpe : distinct) {
+            final boolean cached = nvd.isCached(cpe);
             byCpe.put(cpe, nvd.lookUp(cpe));
             log.debug("NVD " + (++done) + "/" + distinct.size() + " " + cpe + ": " + byCpe.get(cpe).size());
+            if (!cached && (++downloaded % step == 0 || downloaded == missing)) {
+                log.progress("  NVD lookups: " + downloaded + "/" + missing + " (" + downloaded * 100 / missing + "%)");
+            }
         }
         final List<ComponentScan> result = new ArrayList<>();
         int found = 0;

@@ -62,6 +62,21 @@ public final class NvdClient {
 
     /**
      * @param cpeName a CPE 2.3 name of a component version
+     * @return whether a fresh answer is cached, so that {@link #lookUp(String)} does not query NVD
+     */
+    public boolean isCached(final String cpeName) {
+        return cache.getFresh(CacheBucket.NVD, cpeName, MAX_AGE).isPresent();
+    }
+
+    /**
+     * @return the minimum delay between two NVD requests, which depends on the use of an API key
+     */
+    public Duration requestInterval() {
+        return Duration.ofMillis(intervalMillis);
+    }
+
+    /**
+     * @param cpeName a CPE 2.3 name of a component version
      * @return the CVEs NVD lists for the CPE, empty if NVD lists none or could not be reached
      */
     public synchronized List<NvdVulnerability> lookUp(final String cpeName) {

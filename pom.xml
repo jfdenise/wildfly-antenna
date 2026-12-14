@@ -48,6 +48,7 @@
         <module>core</module>
         <module>manifest</module>
         <module>cli</module>
+        <module>tools/cpe-mapping</module>
     </modules>
 
     <dependencyManagement>

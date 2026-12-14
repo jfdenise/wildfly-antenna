@@ -111,19 +111,54 @@ subject to suppressions like OSV findings.
 ### 2.3 The CPE mapping
 
 NVD identifies software by CPE, not by Maven coordinates, and one CPE can cover several artifacts. The fallback therefore
-uses a **curated mapping** from `groupId:artifactId` to `vendor:product`, seeded from the `purl2cpe` data and verified
-against NVD. It is not guessed from the artifact name.
+uses a **curated mapping** from `groupId:artifactId` to `vendor:product`. It is not guessed from the artifact name.
 
-- The bundled file is `core/src/main/resources/cpe-mappings.yaml`, about 55 entries:
+How an entry is established:
 
-  ```yaml
-  mappings:
-    "org.apache.kafka:kafka-clients": "apache:kafka"
-    "org.jboss.resteasy:resteasy-core": "redhat:resteasy"
-  ```
-- A trailing `*` is a prefix. The longest prefix wins, and an exact entry wins over a prefix.
-- Artifacts that are versioned independently of their project are listed one by one. `resteasy-tracing-api` is versioned
-  `2.0.2.Final` while the others are `7.0.6.Final`: a wildcard produced 7 false findings.
+- **The product exists in NVD.** The `vendor:product` is looked up in the NVD CPE dictionary, and must be there and not
+  deprecated. For instance `apache:activemq_artemis` is deprecated and has no version, `apache:artemis` is the one in
+  use.
+- **The artifact is versioned like the product.** The version of the artifact is the version asked to NVD, so it must be
+  the version of the product. This is checked on the artifacts of the WildFly manifests, not given by any data source.
+- **A published link between the artifact and the CPE is not required, and rarely exists.** The
+  [`purl2cpe`](https://github.com/scanoss/purl2cpe) database, which links package URLs to CPEs, was consulted. It has a
+  row for 24 of the 312 entries measured and agrees with the mapping for 23 of them. It has no row for any
+  `org.jboss.resteasy` artifact, for instance. Most entries are therefore a judgement made from the dictionary and from
+  the versions, not a copy of a source.
+- **A CPE is only a candidate.** NVD answering for a CPE does not prove that its CVEs concern a given artifact. The
+  findings obtained this way are marked as lower confidence.
+
+The bundled file is `core/src/main/resources/cpe-mappings.yaml`, 326 entries in `mappings`, built from the streams of
+the `org.wildfly.channels:wildfly` and `wildfly-ee` 42.0.1.Final manifests and from the bootable server SBOM. Most of
+the 804 streams have no entry, because NVD has no CPE for them (the `jakarta.*` APIs, Micrometer, JBoss Logging,
+Narayana and others), or because their version is not the one of the product. OSV.dev still scans them.
+
+The format:
+
+```yaml
+mappings:
+  "org.apache.kafka:kafka-clients": "apache:kafka"
+  "org.jboss.resteasy:resteasy-core": "redhat:resteasy"
+notMapped:
+  "org.jboss.resteasy:resteasy-tracing-api": "own version (2.0.2.Final), not a RESTEasy version"
+toCheck:
+  "com.example:library": "vendor:product, other:product"
+```
+
+- **`notMapped` and `toCheck` are ignored by the scanner.** They record decisions for the
+  [CPE mapping tool](../README.md#cpe-mapping-tool): `notMapped` is an artifact looked at and not mapped, with the
+  reason, `toCheck` an artifact the tool found in an SBOM that nobody has decided about, with the products of the NVD
+  dictionary whose name looks alike. Each section is sorted by `groupId`, then `artifactId`, and an artifact is in one
+  section only (the loader rejects the file otherwise).
+- **Every key is an actual `groupId:artifactId`. A wildcard is rejected.** An artifact that joins a project later with
+  a version of its own would otherwise be looked up with the wrong version. `resteasy-tracing-api` is versioned
+  `2.0.2.Final` while the other RESTEasy artifacts are `7.0.6.Final`: a wildcard produced 7 false findings. An artifact
+  that is not listed is simply not asked to NVD.
+- **A value may end with a target software: `"vendor:product:java"`.** The query is then
+  `cpe:2.3:a:vendor:product:VERSION:*:*:*:*:java:*:*`, and NVD ignores the entries that name another language. It is
+  used for `io.grpc:grpc-api` (`grpc:grpc:java`): `grpc:grpc` is shared by the C core, Go, Node.js and Java. With
+  grpc 1.70.0, the query without the target returns CVE-2026-33186, which is a gRPC-Go CVE; with `java` it returns
+  nothing. NVD has 106 `java` CPEs for `grpc:grpc`, but no CVE configuration names one.
 - `--cpe-mappings FILE|URL` replaces the bundled mapping. An unreachable URL falls back to the bundled one. An invalid
   local file is an error.
 
@@ -232,12 +267,14 @@ component present several times at the same place is one row. Cells are truncate
 - **A new vulnerability can be missed for up to 24 hours.** The OSV answers are cached for `--cache-max-age`
   (24 hours). Use `--no-cache` to see a vulnerability published after the last scan sooner. The advisory documents
   are kept 7 times longer: an advisory edited in between is seen after that delay.
-- **The NVD fallback is slow without an API key.** At 6.5 s per request, a cold scan of 48 lookups takes about five
-  minutes. The answers are cached for 24 hours.
-- **The CPE mapping is curated and incomplete.** An artifact absent from it is never queried in NVD. A bundled mapping
-  must be maintained as artifacts change.
-- **On the WildFly bootable JAR, the fallback adds nothing so far.** 48 components were queried, 47 returned nothing,
-  and the one finding was suppressed by a WildFly rule. The result remains 7 CVEs, as with OSV alone.
+- **The NVD fallback is slow without an API key.** At 6.5 s per request, a cold scan of 63 lookups (the
+  `org.wildfly.channels:wildfly` manifest) takes about seven minutes. With a key, 45 lookups took about 35 s. The answers are
+  cached for 24 hours.
+- **The CPE mapping is curated and incomplete.** An artifact absent from it is never queried in NVD. The bundled
+  mapping is updated for each WildFly release (see the README, "TODO tasks").
+- **On the WildFly bootable JAR, the fallback adds nothing so far.** With the earlier, smaller mapping, 48 components
+  were queried, 47 returned nothing, and the one finding was suppressed by a WildFly rule. The result remained 7 CVEs,
+  as with OSV alone. This was not measured again with the 312-entry mapping.
 - **Ecosystems.** Only Maven and npm components are looked up.
 - **No suppression for the bundled npm components.**
 - **Completeness of OSV** against a CPE-based tool (OWASP Dependency-Check) has not been measured.

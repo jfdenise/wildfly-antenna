@@ -11,11 +11,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -32,26 +30,45 @@ import org.wildfly.cve.scanner.sbom.RedHatVersions;
  * The curated mapping of Maven artifacts to the CPE NVD uses for them, used to ask NVD about the artifacts OSV.dev knows
  * nothing about.
  * <p>
- * The document is a YAML map {@code mappings: "groupId:artifactId": "vendor:product"}. A key ending with {@code *}
- * matches every artifact starting with the key, an exact key wins over a prefix and a longer prefix over a shorter one.
- * A default mapping is bundled with the scanner.
+ * The document is a YAML map {@code mappings: "groupId:artifactId": "vendor:product"}. Every key is an actual groupId
+ * and artifactId, a wildcard is rejected: the version looked up is the one of the artifact, so an artifact versioned on
+ * its own that joins a family later must not be mapped by accident. The value may end with a target software,
+ * {@code "vendor:product:java"}, for a CPE that is shared by several languages: NVD then ignores the entries that name
+ * another language. A default mapping is bundled with the scanner.
+ * <p>
+ * Two more sections record what was decided about the artifacts that are not mapped, the scanner ignores them:
+ * {@code notMapped: "groupId:artifactId": "reason"} for an artifact looked at and deliberately left out, and
+ * {@code toCheck: "groupId:artifactId": "vendor:product, ..."} for an artifact with candidate products that nobody has
+ * confirmed. An artifact is in at most one of the three sections.
  */
 public final class CpeMappings {
 
     /** The mapping bundled with the scanner. */
     public static final String BUNDLED = "/cpe-mappings.yaml";
 
+    /** The section of the mapped artifacts. */
+    public static final String MAPPINGS = "mappings";
+    /** The section of the artifacts looked at and deliberately not mapped, with the reason. */
+    public static final String NOT_MAPPED = "notMapped";
+    /** The section of the artifacts with candidate products that nobody has confirmed. */
+    public static final String TO_CHECK = "toCheck";
+
     private static final YAMLMapper MAPPER = new YAMLMapper();
-    private static final Pattern VENDOR_PRODUCT = Pattern.compile("[a-z0-9_.\\-+]+:[a-z0-9_.\\-+]+");
+    /** A CPE vendor or product, in which a {@code +} is written {@code \+} as in a CPE name. */
+    private static final String CPE_PART = "(?:[a-z0-9_.\\-+]|\\\\\\+)+";
+    private static final Pattern VENDOR_PRODUCT = Pattern.compile(CPE_PART + ":" + CPE_PART + "(?::" + CPE_PART + ")?");
     private static final Pattern CPE_VERSION = Pattern.compile("[a-z0-9._\\-]+");
     private static final Pattern RELEASE_SUFFIX = Pattern.compile("[.-](final|ga|release)$", Pattern.CASE_INSENSITIVE);
 
-    private final Map<String, String> exact;
-    private final List<Map.Entry<String, String>> prefixes;
+    private final Map<String, String> mappings;
+    private final Map<String, String> notMapped;
+    private final Map<String, String> toCheck;
 
-    private CpeMappings(final Map<String, String> exact, final List<Map.Entry<String, String>> prefixes) {
-        this.exact = exact;
-        this.prefixes = prefixes;
+    private CpeMappings(final Map<String, String> mappings, final Map<String, String> notMapped,
+            final Map<String, String> toCheck) {
+        this.mappings = mappings;
+        this.notMapped = notMapped;
+        this.toCheck = toCheck;
     }
 
     /**
@@ -114,32 +131,75 @@ public final class CpeMappings {
      * @throws IllegalArgumentException if an entry is invalid
      */
     public static CpeMappings parse(final String yaml, final String origin) throws IOException {
-        final JsonNode mappings = MAPPER.readTree(yaml).path("mappings");
-        final Map<String, String> exact = new HashMap<>();
-        final List<Map.Entry<String, String>> prefixes = new ArrayList<>();
-        for (Iterator<Map.Entry<String, JsonNode>> it = mappings.fields(); it.hasNext();) {
+        final JsonNode root = MAPPER.readTree(yaml);
+        final Map<String, String> mappings = section(root.path(MAPPINGS), origin, true);
+        final Map<String, String> notMapped = section(root.path(NOT_MAPPED), origin, false);
+        final Map<String, String> toCheck = section(root.path(TO_CHECK), origin, false);
+        for (String key : notMapped.keySet()) {
+            requireSingleSection(key, MAPPINGS, mappings, NOT_MAPPED, origin);
+        }
+        for (String key : toCheck.keySet()) {
+            requireSingleSection(key, MAPPINGS, mappings, TO_CHECK, origin);
+            requireSingleSection(key, NOT_MAPPED, notMapped, TO_CHECK, origin);
+        }
+        return new CpeMappings(mappings, notMapped, toCheck);
+    }
+
+    private static Map<String, String> section(final JsonNode document, final String origin, final boolean products) {
+        final Map<String, String> entries = new HashMap<>();
+        for (Iterator<Map.Entry<String, JsonNode>> it = document.fields(); it.hasNext();) {
             final Map.Entry<String, JsonNode> entry = it.next();
             final String key = entry.getKey();
             final String value = entry.getValue().asText();
-            if (!key.contains(":") || !VENDOR_PRODUCT.matcher(value).matches()) {
+            if (key.contains("*")) {
+                throw new IllegalArgumentException("Invalid CPE mapping in " + origin + ": \"" + key
+                        + "\": a wildcard is not accepted, list every groupId:artifactId");
+            }
+            if (!key.contains(":") || (products ? !VENDOR_PRODUCT.matcher(value).matches() : value.isBlank())) {
                 throw new IllegalArgumentException("Invalid CPE mapping in " + origin + ": \"" + key + "\": \"" + value
-                        + "\" (expected \"groupId:artifactId\": \"vendor:product\")");
+                        + "\" (expected \"groupId:artifactId\": " + (products ? "\"vendor:product\")" : "a text)"));
             }
-            if (key.endsWith("*")) {
-                prefixes.add(Map.entry(key.substring(0, key.length() - 1), value));
-            } else {
-                exact.put(key, value);
-            }
+            entries.put(key, value);
         }
-        prefixes.sort(Comparator.comparingInt((Map.Entry<String, String> e) -> e.getKey().length()).reversed());
-        return new CpeMappings(exact, prefixes);
+        return entries;
+    }
+
+    private static void requireSingleSection(final String key, final String other, final Map<String, String> otherEntries,
+            final String section, final String origin) {
+        if (otherEntries.containsKey(key)) {
+            throw new IllegalArgumentException("Invalid CPE mapping in " + origin + ": \"" + key + "\" is in both "
+                    + other + " and " + section);
+        }
+    }
+
+    /**
+     * @return the entries, {@code "groupId:artifactId"} to {@code "vendor:product"} (with an optional third part, the
+     *         target software), as listed in the document
+     */
+    public Map<String, String> entries() {
+        return Collections.unmodifiableMap(mappings);
+    }
+
+    /**
+     * @return the artifacts looked at and deliberately not mapped, {@code "groupId:artifactId"} to the reason
+     */
+    public Map<String, String> notMapped() {
+        return Collections.unmodifiableMap(notMapped);
+    }
+
+    /**
+     * @return the artifacts that have candidate products nobody has confirmed, {@code "groupId:artifactId"} to the
+     *         candidates, {@code "vendor:product"} separated by commas. The scanner does not use them.
+     */
+    public Map<String, String> toCheck() {
+        return Collections.unmodifiableMap(toCheck);
     }
 
     /**
      * @return {@code true} if nothing is mapped
      */
     public boolean isEmpty() {
-        return exact.isEmpty() && prefixes.isEmpty();
+        return mappings.isEmpty();
     }
 
     /**
@@ -160,12 +220,10 @@ public final class CpeMappings {
         if (!CPE_VERSION.matcher(version).matches()) {
             return Optional.empty();
         }
-        final String name = component.displayName();
-        String vendorProduct = exact.get(name);
-        if (vendorProduct == null) {
-            vendorProduct = prefixes.stream().filter(e -> name.startsWith(e.getKey())).map(Map.Entry::getValue)
-                    .findFirst().orElse(null);
-        }
-        return Optional.ofNullable(vendorProduct).map(vp -> "cpe:2.3:a:" + vp + ":" + version + ":*:*:*:*:*:*:*");
+        return Optional.ofNullable(mappings.get(component.displayName())).map(value -> {
+            final String[] parts = value.split(":");
+            final String targetSw = parts.length > 2 ? parts[2] : "*";
+            return "cpe:2.3:a:" + parts[0] + ":" + parts[1] + ":" + version + ":*:*:*:*:" + targetSw + ":*:*";
+        });
     }
 }
