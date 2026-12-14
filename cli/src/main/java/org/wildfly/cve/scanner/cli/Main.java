@@ -17,6 +17,7 @@ import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.engine.CveScanner;
 import org.wildfly.cve.scanner.engine.ScanOptions;
 import org.wildfly.cve.scanner.engine.ScanResult;
+import org.wildfly.cve.scanner.jvm.JvmSpec;
 import org.wildfly.cve.scanner.report.FindingsTable;
 import org.wildfly.cve.scanner.manifest.ManifestResolver;
 import org.wildfly.cve.scanner.manifest.ManifestScanner;
@@ -89,6 +90,16 @@ public final class Main implements Callable<Integer> {
             + "artifacts to NVD CPEs, used by --nvd-fallback (default: the mappings bundled with the scanner).")
     private String cpeMappings;
 
+    @Option(names = "--jvm", paramLabel = "VENDOR:VERSION", description = "The JVM the server runs on, whose OpenJDK "
+            + "vulnerabilities are reported (default: the JVM running the scanner). VENDOR is one of: "
+            + "temurin, openjdk, oracle, zulu, corretto, microsoft, liberica, sapmachine. VERSION is the one of "
+            + "'java -version', e.g. temurin:21.0.7, corretto:11.0.31, zulu:8u452. The Red Hat build of OpenJDK "
+            + "(redhat) is not supported yet.")
+    private String jvm;
+
+    @Option(names = "--no-jvm", description = "Do not scan the JVM.")
+    private boolean noJvm;
+
     @Option(names = "--cache-dir", paramLabel = "DIR", description = "Where the answers of the services are cached "
             + "(default: ${DEFAULT-VALUE}).", defaultValue = "${sys:user.home}/" + ScanOptions.DEFAULT_CACHE_DIRECTORY_NAME)
     private Path cacheDir;
@@ -135,7 +146,17 @@ public final class Main implements Callable<Integer> {
             System.err.println("Error: --cache-max-age must be at least 1 hour");
             return 1;
         }
-        final ScanOptions options = scanOptions();
+        if (noJvm && jvm != null) {
+            System.err.println("Error: --jvm and --no-jvm cannot be used together");
+            return 1;
+        }
+        final ScanOptions options;
+        try {
+            options = scanOptions();
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            return 1;
+        }
         if (scanManifests) {
             final ScanResult result;
             try {
@@ -177,6 +198,7 @@ public final class Main implements Callable<Integer> {
     }
 
     private ScanOptions scanOptions() {
+        final ConsoleLog log = new ConsoleLog(System.err, verbose);
         return ScanOptions.builder()
                 .cacheDirectory(noCache ? null : cacheDir)
                 .cacheMaxAge(Duration.ofHours(cacheMaxAgeHours))
@@ -189,8 +211,23 @@ public final class Main implements Callable<Integer> {
                 .nvdFallback(nvdFallback)
                 .cpeMappings(cpeMappings)
                 .nvdApiKey(System.getenv("NVD_API_KEY"))
-                .log(new ConsoleLog(System.err, verbose))
+                .jvm(jvmToScan(log))
+                .log(log)
                 .build();
+    }
+
+    /**
+     * The JVM of {@code --jvm}, else the one running the scanner, none with {@code --no-jvm}. A channel manifest is
+     * not a server, so no JVM is scanned for it unless one is given.
+     */
+    private JvmSpec jvmToScan(final ScanLog log) {
+        if (noJvm) {
+            return null;
+        }
+        if (jvm != null) {
+            return JvmSpec.parse(jvm);
+        }
+        return manifests != null && !manifests.isEmpty() ? null : JvmSpec.running(log).orElse(null);
     }
 
     static Path defaultOutput(final Path input) {

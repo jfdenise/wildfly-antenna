@@ -58,7 +58,8 @@ A manifest scan has no shaded components, as a stream is a single artifact.
 
 1. **OSV.dev** (primary). `https://api.osv.dev`.
 2. **NVD CVE API 2.0** (fallback, only with `--nvd-fallback`). `https://services.nvd.nist.gov/rest/json/cves/2.0`.
-3. **WildFly suppression rules** (filter). By default
+3. **Temurin VDR** (the JVM, see [jvm.md](jvm.md)). `https://github.com/adoptium/temurin-vdr-generator`.
+4. **WildFly suppression rules** (filter). By default
    `https://raw.githubusercontent.com/wildfly-security/wildfly-sca-scanner/main/suppressions/suppressions.yaml`.
 
 ### 2.2 Strategy
@@ -211,6 +212,7 @@ its data was found.
 | OSV batch or details request fails | Stale cache copy, else that lookup is skipped, with a warning. |
 | A service throttles the client (HTTP 403 or 429) | The request is retried up to 5 times, waiting for `Retry-After` or with an exponential backoff (1 s, 2 s, 4 s, 8 s). The lookups still refused are reported by **one** warning telling that the results are incomplete. The answers already obtained are cached, so running the scan again completes them. |
 | KEV, EPSS or NVD unreachable | Stale cache copy, else nothing, with a warning. |
+| Temurin VDR unreachable | Stale cache copy, else the JVM is reported as not scanned, with a warning, never as clean. |
 | Suppressions URL unreachable | Last cached copy, else none, with a warning. |
 | Local file given by the user missing or invalid | Error. |
 
@@ -225,6 +227,7 @@ Under `--cache-dir` (default `~/.wildfly-antenna-cache`). `--no-cache` disables 
 | `osv` | OSV advisory ids per package and version | `--cache-max-age` (24 hours), stale copy used on failure |
 | `osv_vuln` | OSV advisory documents | 7 times `--cache-max-age`, stale copy used on failure |
 | `kev`, `epss`, `nvd` | Exploit data, NVD answers | 24 hours, stale copy used on failure |
+| `openjdk_vdr` | The Temurin VDR, reduced | keyed by release, the latest release is looked up again after 24 hours |
 | `suppressions` | Rules fetched from a URL | refetched each scan, last copy as fallback |
 
 Expiry is by file modification time.

@@ -44,6 +44,17 @@ public interface JsonHttpClient {
     }
 
     /**
+     * Requests a resource without following its redirection.
+     *
+     * @param uri the resource, must be an HTTPS URI
+     * @return the {@code Location} of the redirection, empty if the resource is not a redirection
+     * @throws LookupException if the request failed, or if the client cannot do it
+     */
+    default Optional<String> redirectLocation(final URI uri) {
+        throw new LookupException("Redirections are not supported by " + getClass().getName());
+    }
+
+    /**
      * @param uri the resource, must be an HTTPS URI
      * @param body the JSON request body
      * @return the JSON response document

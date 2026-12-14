@@ -20,10 +20,19 @@ import org.wildfly.cve.scanner.model.VulnerabilityRecord;
  * @param totalComponents the number of components scanned
  * @param downstreamComponents the number of components checked against Red Hat security data as well as OSV.dev
  * @param vulnerabilities the vulnerabilities found, in discovery order
- * @param affectedComponents the components affected by at least one vulnerability, in SBOM order
+ * @param affectedComponents the components affected by at least one vulnerability, in SBOM order, then the JVM
+ * @param jvm the JVM that was scanned, which is not a component of the SBOM, {@code null} if none was
  */
 public record ScanResult(int totalComponents, int downstreamComponents, List<VulnerabilityRecord> vulnerabilities,
-        List<SbomComponent> affectedComponents) {
+        List<SbomComponent> affectedComponents, SbomComponent jvm) {
+
+    /**
+     * A scan that did not scan a JVM.
+     */
+    public ScanResult(final int totalComponents, final int downstreamComponents,
+            final List<VulnerabilityRecord> vulnerabilities, final List<SbomComponent> affectedComponents) {
+        this(totalComponents, downstreamComponents, vulnerabilities, affectedComponents, null);
+    }
 
     /**
      * @return the ids of the vulnerabilities affecting each component, indexed by the bom-ref of the component

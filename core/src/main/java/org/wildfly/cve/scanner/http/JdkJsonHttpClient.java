@@ -37,6 +37,7 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient client;
+    private final HttpClient noRedirectClient;
     private final Duration timeout;
     private final String userAgent;
 
@@ -50,6 +51,10 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
         this.client = HttpClient.newBuilder()
                 .connectTimeout(timeout)
                 .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        this.noRedirectClient = HttpClient.newBuilder()
+                .connectTimeout(timeout)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
 
@@ -77,6 +82,16 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
     }
 
     @Override
+    public Optional<String> redirectLocation(final URI uri) {
+        final HttpResponse<String> response = send(noRedirectClient, builder(uri).GET().build(), true);
+        final int status = response.statusCode();
+        if (status >= 300 && status < 400) {
+            return response.headers().firstValue("Location");
+        }
+        return Optional.empty();
+    }
+
+    @Override
     public JsonNode post(final URI uri, final JsonNode body) {
         final HttpRequest request = builder(uri)
                 .header("Content-Type", "application/json")
@@ -96,6 +111,11 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
     }
 
     private HttpResponse<String> send(final HttpRequest request) {
+        return send(client, request, false);
+    }
+
+    private HttpResponse<String> send(final HttpClient client, final HttpRequest request,
+            final boolean acceptRedirect) {
         LookupException failure = null;
         long delay = 0;
         int maxAttempts = MAX_ATTEMPTS;
@@ -103,7 +123,7 @@ public final class JdkJsonHttpClient implements JsonHttpClient {
             try {
                 final HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
                 final int status = response.statusCode();
-                if (status == 404 || (status >= 200 && status < 300)) {
+                if (status == 404 || (status >= 200 && status < 300) || (acceptRedirect && status >= 300 && status < 400)) {
                     return response;
                 }
                 failure = new LookupException("HTTP " + status + " from " + request.uri(), status);

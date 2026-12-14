@@ -24,7 +24,9 @@ public enum CacheBucket {
     /** Suppressions document fetched from a URL, stored as a JSON string. */
     SUPPRESSIONS("suppressions"),
     /** NVD answer listing the CVEs of a CPE name. */
-    NVD("nvd");
+    NVD("nvd"),
+    /** Temurin VDR (OpenJDK vulnerabilities) of a release, reduced to the fields used, and the tag of the latest one. */
+    OPENJDK_VDR("openjdk_vdr");
 
     private final String directory;
 

@@ -405,6 +405,98 @@ class CveScannerTest {
         assertThat(written.path("metadata").path("tools").path("components").toString()).contains("wildfly-antenna");
     }
 
+    private static final String VDR_TAG = "temurin-vdr-08-12-2026-1";
+    private static final String VDR_RELEASES = "https://github.com/adoptium/temurin-vdr-generator/releases/";
+
+    /** The Temurin VDR: CVE-2024-3333 (also reported by OSV on a library) and CVE-2026-0002, both up to 21.0.9. */
+    private void vdr() throws IOException {
+        services.latestTag = VDR_TAG;
+        services.documents.put(VDR_RELEASES + "download/" + VDR_TAG + "/" + VDR_TAG + ".json", MAPPER.readTree("""
+                {"vulnerabilities": [
+                  {"id": "CVE-2024-3333", "description": "also in the JDK", "published": "2024-07-16T00:00:00+00:00",
+                   "affects": [{"ref": "pkg:github/openjdk/jdk", "versions": [{"range": "vers:generic/21.0.9|17.0.17"}]}],
+                   "ratings": []},
+                  {"id": "CVE-2026-0002", "description": "jdk only", "published": "2026-01-20T00:00:00+00:00",
+                   "affects": [{"ref": "pkg:github/openjdk/jdk", "versions": [{"range": "vers:generic/21.0.9"}]}],
+                   "ratings": [{"method": "CVSSv31", "score": 3.1,
+                     "source": {"name": "OpenJDK Vulnerability", "url": "https://openjdk.org/groups/vulnerability/advisories/2026-01-20"}}]}
+                ]}
+                """));
+    }
+
+    private static java.util.stream.Stream<JsonNode> stream(final JsonNode array) {
+        return java.util.stream.StreamSupport.stream(array.spliterator(), false);
+    }
+
+    private static org.wildfly.cve.scanner.jvm.JvmSpec jvm(final String value) {
+        return org.wildfly.cve.scanner.jvm.JvmSpec.parse(value);
+    }
+
+    @Test
+    void jvmIsNotScannedUnlessTheOptionsNameOne() {
+        final ScanResult result = scan(ScanOptions.builder().build());
+
+        assertThat(result.jvm()).isNull();
+        assertThat(services.requested).noneMatch(u -> u.contains("temurin-vdr-generator"));
+    }
+
+    @Test
+    void jvmVulnerabilitiesAreAddedAndSharedOnesAreNotListedTwice() throws IOException {
+        vdr();
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.7")).build());
+
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333", "CVE-2026-0002");
+        assertThat(result.jvm()).isNotNull();
+
+        // The library and the JVM are both affected by the shared CVE
+        final VulnerabilityRecord shared = find(result, "CVE-2024-3333");
+        assertThat(shared.affected()).extracting(a -> a.bomRef())
+                .contains(result.jvm().bomRef()).hasSize(2);
+
+        final VulnerabilityRecord jdkOnly = find(result, "CVE-2026-0002");
+        assertThat(jdkOnly.affected()).extracting(a -> a.bomRef()).containsExactly(result.jvm().bomRef());
+        assertThat(result.affectedComponents()).contains(result.jvm());
+    }
+
+    @Test
+    void aJvmBeyondTheLastAffectedVersionHasNoFindings() throws IOException {
+        vdr();
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.10")).build());
+
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+        assertThat(find(result, "CVE-2024-3333").affected()).hasSize(1);
+        assertThat(result.affectedComponents()).doesNotContain(result.jvm());
+    }
+
+    @Test
+    void anUnreachableVdrLeavesTheJvmUnscanned() {
+        services.failing.add("temurin-vdr-generator");
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.7")).build());
+
+        assertThat(result.jvm()).isNull();
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
+                .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+    }
+
+    @Test
+    void theJvmIsRecordedInTheEnrichedSbom() throws IOException {
+        vdr();
+        final Path output = dir.resolve("out.json");
+        final ScanResult result = new CveScanner(ScanOptions.builder().jvm(jvm("temurin:21.0.7")).build(), services,
+                ResponseCache.disabled()).scan(dir, output);
+
+        final JsonNode written = MAPPER.readTree(output.toFile());
+        final JsonNode platform = stream(written.path("components"))
+                .filter(c -> result.jvm().bomRef().equals(c.path("bom-ref").asText())).findFirst().orElseThrow();
+        assertThat(platform.path("type").asText()).isEqualTo("platform");
+        assertThat(platform.path("purl").asText()).startsWith("pkg:generic/temurin/openjdk@21.0.7");
+        assertThat(stream(written.path("vulnerabilities"))
+                .filter(v -> "CVE-2026-0002".equals(v.path("id").asText())).findFirst().orElseThrow()
+                .path("affects").get(0).path("ref").asText()).isEqualTo(result.jvm().bomRef());
+    }
+
     private static JsonNode vex(final String cve, final String category, final String product) {
         final ObjectNode root = JsonNodeFactory.instance.objectNode();
         final ObjectNode productNode = JsonNodeFactory.instance.objectNode();
@@ -432,6 +524,17 @@ class CveScannerTest {
         final List<String> forbidden = new ArrayList<>();
         final List<String> requested = new ArrayList<>();
         final Map<String, String> texts = new HashMap<>();
+        String latestTag;
+
+        @Override
+        public synchronized Optional<String> redirectLocation(final URI uri) {
+            final String url = uri.toString();
+            requested.add(url);
+            if (failing.stream().anyMatch(f -> url.toLowerCase().contains(f.toLowerCase()))) {
+                throw new org.wildfly.cve.scanner.LookupException("HTTP 500 from " + url);
+            }
+            return Optional.ofNullable(latestTag).map(t -> VDR_RELEASES + "tag/" + t);
+        }
 
         void osv(final String key, final String id) {
             osvIds.computeIfAbsent(key, k -> new ArrayList<>()).add(id);

@@ -20,6 +20,7 @@ import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Metadata;
 import org.cyclonedx.model.metadata.ToolInformation;
 import org.wildfly.cve.scanner.engine.ScanResult;
+import org.wildfly.cve.scanner.model.SbomComponent;
 
 /**
  * Records the result of a scan in a CycloneDX document.
@@ -47,7 +48,31 @@ public final class SbomEnricher {
         final List<org.cyclonedx.model.vulnerability.Vulnerability> vulnerabilities = new ArrayList<>();
         result.vulnerabilities().forEach(v -> vulnerabilities.add(VulnerabilityMapper.toCycloneDx(v)));
         bom.setVulnerabilities(vulnerabilities);
+        addJvm(bom, result.jvm());
         addTool(bom);
+    }
+
+    /**
+     * Records the scanned JVM as a platform component, so that the vulnerabilities affecting it refer to a component
+     * of the document. Only when a vulnerability affects it, and once.
+     */
+    private static void addJvm(final Bom bom, final SbomComponent jvm) {
+        if (jvm == null || bom.getVulnerabilities().stream().noneMatch(
+                v -> v.getAffects() != null && v.getAffects().stream().anyMatch(a -> jvm.bomRef().equals(a.getRef())))) {
+            return;
+        }
+        if (bom.getComponents() != null && bom.getComponents().stream().anyMatch(c -> jvm.bomRef().equals(c.getBomRef()))) {
+            return;
+        }
+        final Component component = new Component();
+        component.setType(Component.Type.PLATFORM);
+        component.setBomRef(jvm.bomRef());
+        component.setGroup(jvm.group());
+        component.setName(jvm.name() + " (OpenJDK)");
+        component.setVersion(jvm.version());
+        component.setPurl(jvm.purl());
+        component.setDescription("The JVM the server runs on, scanned for OpenJDK vulnerabilities");
+        bom.addComponent(component);
     }
 
     /**

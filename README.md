@@ -1,11 +1,13 @@
 # wildfly-antenna
 
-**A vulnerability scanner tailored for WildFly.**
+**A vulnerability scanner tailored for WildFly, and for the JVM it runs on.**
 
 `wildfly-antenna` understands how a WildFly server is built and what it contains, and reports the vulnerabilities
 that matter for it:
 
 - **Scans a provisioned server**, from the CycloneDX SBOM that WildFly generates during provisioning.
+- **Scans the JVM the server runs on** (Temurin, Zulu, Corretto and other OpenJDK builds), by default the JVM that runs
+  the scanner, or the one given with `--jvm`. See [JVM vulnerabilities](docs/jvm.md).
 - **Applies the triage decisions** of the WildFly team.
 - **Scans before the server exists**, from a WildFly channel manifest.
 - **Reports what is needed to act**: severity, fixing version and, optionally, exploit data.
@@ -35,6 +37,9 @@ Requires Java 17 or later and Maven.
 
    The findings are printed as a table, with a summary by severity. The enriched SBOM is written in the current
    directory, as `sbom.enriched.cdx.json`. Nothing is written inside the installation.
+
+   The JVM running the scanner is scanned too. If the server runs on another JVM, say which one with
+   `--jvm temurin:21.0.7` (or skip it with `--no-jvm`).
 
 To scan the artifacts a channel manifest manages instead, see [A potential server](#it-knows-how-wildfly-is-packaged)
 below, or the [command line](docs/cli.md).
@@ -95,6 +100,15 @@ bundled in other artifacts. For example:
 Every nested component of an actual server is scanned, and each shaded copy is reported with the artifact it is shaded
 in, see [Shaded components](#shaded-components) below.
 
+**The JVM.** The JVM a server runs on is not in its SBOM. The scan also reports the OpenJDK vulnerabilities of the JVM
+running the scanner, or of the one given with `--jvm temurin:21.0.7` (`--no-jvm` to skip it), from the Temurin
+Vulnerability Disclosure Report. See [JVM vulnerabilities](docs/jvm.md).
+
+The result is **the one of the OpenJDK source, whatever the vendor**: the vendor (Temurin, Zulu, Corretto, ...) is only
+a label. A fix a vendor ships in its own build before the OpenJDK update is not known, so such a CVE is reported
+although the build is fixed, and a CVE in a component specific to a vendor is not reported. See
+[the limits](docs/jvm.md#45-limits-specific-to-the-vendor).
+
 Matching is on exact package and version. CISA KEV and FIRST EPSS can optionally add exploit data (`--kev`, `--epss`),
 and an optional NVD fallback covers what OSV does not know. On a terminal the findings are colored by severity.
 
@@ -140,6 +154,7 @@ down does not stop a scan.
   | `osv` | OSV advisory ids of a package version | `--cache-max-age` (24 hours) |
   | `osv_vuln` | OSV advisory documents | 7 times `--cache-max-age` |
   | `kev`, `epss`, `nvd` | Exploit data and NVD answers, when requested | 24 hours |
+  | `openjdk_vdr` | The Temurin VDR (JVM scan) | a release is kept, the latest one is looked up every 24 hours |
   | `suppressions` | WildFly triage rules, refetched at every scan | last copy used as a fallback |
 
 A scan can therefore miss a vulnerability published within the last 24 hours, if the package was scanned in between.
@@ -148,6 +163,7 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
 
 - [Command line](docs/cli.md)
 - [Specification](docs/specification.md): sources and strategy
+- [JVM vulnerabilities](docs/jvm.md)
 - [Architecture](docs/architecture.md)
 
 ## CPE mapping tool

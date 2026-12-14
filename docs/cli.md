@@ -55,6 +55,8 @@ as a Maven component. No SBOM is written, only the findings table is printed. `-
 | `--no-suppressions` | | Do not apply suppression rules. |
 | `--kev` | off | Add whether each CVE is in the CISA Known Exploited Vulnerabilities catalog. |
 | `--epss` | off | Add the FIRST EPSS probability of exploitation of each CVE. |
+| `--jvm VENDOR:VERSION` | the JVM running the scanner | The JVM the server runs on, whose OpenJDK vulnerabilities are reported, for example `temurin:21.0.7`. See [JVM vulnerabilities](jvm.md). An invalid value is an error. |
+| `--no-jvm` | | Do not scan a JVM. Not with `--jvm`. |
 | `--nvd-fallback` | off | Query NVD for components OSV found nothing for. |
 | `--cpe-mappings FILE\|URL` | bundled mapping | Maven artifact to CPE mapping used by `--nvd-fallback`. |
 | `--cache-dir DIR` | `~/.wildfly-antenna-cache` | Directory of the response cache. |
@@ -144,6 +146,14 @@ Add the CISA KEV and FIRST EPSS exploit data, each one can be used alone:
 wildfly-antenna sbom.cdx.json --kev --epss
 ```
 
+Scan for the JVM the server runs on, not the one running the scanner (the JVM scan is on by default, and is not done
+with `--manifest`):
+
+```bash
+wildfly-antenna sbom.cdx.json --jvm temurin:21.0.7
+wildfly-antenna sbom.cdx.json --no-jvm
+```
+
 Scan without the cache:
 
 ```bash
@@ -179,6 +189,10 @@ COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN
   exploitation, as a percentage.
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains
   that these were matched by CPE and not by exact package and version.
+- The JVM is listed as a component named `jvm:<vendor>`, with its version, and no `FIXED IN` (the source does not
+  give one). A JVM that cannot be scanned is reported by a warning, never as clean. The findings are those of the
+  OpenJDK source for every vendor: a fix a vendor made in its own build is not known, see
+  [the limits](jvm.md#45-limits-specific-to-the-vendor).
 
 Below the table, a summary in the style of `osv-scanner`: the packages affected (a package is counted once, whatever
 its copies, shaded or not), the vulnerabilities by severity, and how many vulnerabilities have a fixed

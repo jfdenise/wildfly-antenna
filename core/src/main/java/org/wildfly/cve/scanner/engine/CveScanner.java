@@ -38,6 +38,8 @@ import org.wildfly.cve.scanner.nvd.NvdVulnerability;
 import org.wildfly.cve.scanner.osv.OsvClient;
 import org.wildfly.cve.scanner.osv.OsvQuery;
 import org.wildfly.cve.scanner.osv.OsvVulnerability;
+import org.wildfly.cve.scanner.jvm.JvmScanner;
+import org.wildfly.cve.scanner.jvm.TemurinVdrClient;
 import org.wildfly.cve.scanner.redhat.RedHatSecurityClient;
 import org.wildfly.cve.scanner.redhat.VexDocument;
 import org.wildfly.cve.scanner.sbom.ProductCpes;
@@ -56,6 +58,9 @@ import org.wildfly.cve.scanner.suppression.SuppressionsSource;
  * Optionally (see {@link ScanOptions#nvdFallback()}), an upstream component OSV.dev reports nothing for is looked up
  * in NVD by CPE, provided its artifact is in the curated CPE mappings: OSV.dev is the primary source, NVD only fills
  * its gaps, and only where the CPE is known to be the right one.
+ * <p>
+ * When the options name a JVM (see {@link ScanOptions#jvm()}), its OpenJDK vulnerabilities, from the Temurin VDR, are
+ * reported as well, as the ones of one more component that is not in the SBOM.
  * <p>
  * The suppressions of the options (vulnerabilities triaged as not affecting WildFly) are only applied to an SBOM without
  * any downstream component, that is a WildFly SBOM, never to a JBoss EAP one.
@@ -152,13 +157,45 @@ public final class CveScanner {
         final RedHatFindings findings = lookUpRedHat(scans);
         final List<VulnerabilityRecord> vulnerabilities = VulnerabilityCorrelator.correlate(scans, findings);
         log.info("Found " + vulnerabilities.size() + " vulnerabilities");
+        final JvmScanner.Findings jvm = scanJvm(vulnerabilities);
         addExploitData(vulnerabilities);
 
         final Set<String> affectedRefs = new LinkedHashSet<>();
         vulnerabilities.forEach(v -> v.affected().forEach(a -> affectedRefs.add(a.bomRef())));
-        final List<SbomComponent> affected = sbom.components().stream()
-                .filter(c -> affectedRefs.contains(c.bomRef())).toList();
-        return new ScanResult(sbom.components().size(), (int) downstream, vulnerabilities, affected);
+        final List<SbomComponent> affected = new ArrayList<>(sbom.components().stream()
+                .filter(c -> affectedRefs.contains(c.bomRef())).toList());
+        if (jvm != null && affectedRefs.contains(jvm.jvm().bomRef())) {
+            affected.add(jvm.jvm());
+        }
+        return new ScanResult(sbom.components().size(), (int) downstream, vulnerabilities, affected,
+                jvm == null ? null : jvm.jvm());
+    }
+
+    /**
+     * Adds the vulnerabilities of the JVM of the options, if any, to {@code vulnerabilities}. A vulnerability already
+     * found on a component is the same CVE, so the JVM is recorded as affected by it rather than listing it twice.
+     *
+     * @return the findings of the JVM, {@code null} if there is none to scan or it could not be scanned
+     */
+    private JvmScanner.Findings scanJvm(final List<VulnerabilityRecord> vulnerabilities) {
+        if (options.jvm() == null) {
+            return null;
+        }
+        final TemurinVdrClient vdr = new TemurinVdrClient(http, cache, log, options.cacheMaxAge());
+        final JvmScanner.Findings findings = new JvmScanner(vdr, log).scan(options.jvm()).orElse(null);
+        if (findings == null) {
+            return null;
+        }
+        for (VulnerabilityRecord vulnerability : findings.vulnerabilities()) {
+            final Optional<VulnerabilityRecord> existing = vulnerabilities.stream()
+                    .filter(v -> v.id().equals(vulnerability.id())).findFirst();
+            if (existing.isPresent()) {
+                vulnerability.affected().forEach(existing.get()::addAffected);
+            } else {
+                vulnerabilities.add(vulnerability);
+            }
+        }
+        return findings;
     }
 
     /**

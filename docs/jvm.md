@@ -1,0 +1,251 @@
+# JVM vulnerabilities
+
+This document specifies how `wildfly-antenna` scans the **JVM** a server runs on, in addition to its components. The
+community case (section 4) is implemented. The Red Hat build of OpenJDK (section 5) is a proposal, not implemented:
+`--jvm redhat:VERSION` reports "not scanned". Section 8 lists what is not decided. The existing behaviour is in
+[specification.md](specification.md).
+
+## 1. Scope
+
+The JVM is not a component of the SBOM, so it is scanned **by itself**, not from the SBOM. It is reported as one extra
+row (a pseudo component) in the findings table, and in the enriched SBOM when there is one.
+
+**The JVM scan is on by default** for an SBOM, an installation directory or a bootable JAR. Which JVM:
+
+- **By default, the JVM that runs the scanner** (`java.vendor`, `java.version` system properties). The scan states which
+  JVM it used, so that a user who scans a server meant for another JVM sees it.
+- **`--jvm VENDOR:VERSION`** scans the JVM the user says the server runs on, for example `--jvm temurin:21.0.7`.
+- **`--no-jvm`** disables the JVM scan. It cannot be combined with `--jvm` (error, exit code 1).
+- **`--manifest`** scans channel manifests, not a server: no JVM is scanned unless `--jvm` is given.
+
+Nothing is executed and no directory is read: the JVM is described by a vendor and a version.
+
+## 2. The `--jvm` value
+
+`VENDOR:VERSION`, nothing else (no `JAVA_HOME`).
+
+| Part | Accepted | Examples |
+|---|---|---|
+| `VENDOR` | A name from the list below, case insensitive | `temurin`, `redhat` |
+| `VERSION` | The OpenJDK version of the JVM, as printed by `java -version`: `MAJOR[.MINOR[.UPDATE[...]]]`, or the legacy `8uNNN` and `1.8.0_NNN` of Java 8 | `21.0.7`, `17.0.16`, `11.0.31`, `8u452`, `1.8.0_452`, `25` |
+
+Vendors:
+
+| Value | Meaning | Case |
+|---|---|---|
+| `temurin` (alias `adoptium`) | Eclipse Temurin | community |
+| `openjdk` | OpenJDK builds (jdk.java.net, distributions) | community |
+| `oracle` | Oracle JDK | community |
+| `zulu` | Azul Zulu | community |
+| `corretto` | Amazon Corretto | community |
+| `microsoft` | Microsoft Build of OpenJDK | community |
+| `liberica` | BellSoft Liberica | community |
+| `sapmachine` | SapMachine | community |
+| `redhat` | Red Hat build of OpenJDK | Red Hat |
+
+A wrong value is an error (exit code 1) that **lists the accepted forms**, for example:
+
+```
+Invalid --jvm value 'java21'. Expected VENDOR:VERSION.
+  VENDOR  one of: temurin, openjdk, oracle, zulu, corretto, microsoft, liberica, sapmachine, redhat
+  VERSION the output of 'java -version', e.g. 21.0.7, 17.0.16, 11.0.31, 8u452, 25
+Examples: --jvm temurin:21.0.7   --jvm redhat:17.0.16   --jvm corretto:11.0.31
+```
+
+The same message is used for an unknown vendor (`--jvm acme:21.0.7`) and for a version that is not a version
+(`--jvm temurin:lts`). A feature release the sources do not cover (section 3) is **not** an error, it is reported as
+"not scanned" (section 7).
+
+**Default JVM.** The vendor of the running JVM (`java.vendor`) is mapped to the table above (`Eclipse Adoptium` to
+`temurin`, `Red Hat, Inc.` to `redhat`, `Oracle Corporation` to `oracle`, `Azul Systems, Inc.` to `zulu`, `Amazon.com Inc.`
+to `corretto`, `Microsoft` to `microsoft`, `BellSoft` to `liberica`, `SAP SE` to `sapmachine`). A vendor that is not
+mapped is not an error: it is scanned as `openjdk` with a warning, since the community result does not depend on the
+vendor (section 4).
+
+## 3. Two cases
+
+The vendor decides the case. They do not use the same data, like the upstream and downstream components of an SBOM.
+
+| | Community build | Red Hat build of OpenJDK |
+|---|---|---|
+| Vendors | `temurin`, `openjdk`, `oracle`, `zulu`, `corretto`, `microsoft`, `liberica`, `sapmachine` | `redhat` |
+| Who says a CVE applies | The OpenJDK project, through the Temurin VDR | Red Hat, per product stream (CSAF VEX) |
+| Fix is expressed as | An OpenJDK update release, `21.0.14` | A Red Hat build, `21.0.13.1.2-1.1.el9`, which can backport |
+| Source | Temurin VDR (Adoptium) | Red Hat Security Data and VEX |
+
+A community JVM never gets Red Hat data, and a Red Hat JVM never gets the community result: Red Hat backports fixes and
+ships its own builds, so the community version number does not tell what is fixed.
+
+## 4. Community case: the Temurin VDR
+
+### 4.1 Source
+
+The Adoptium project publishes a CycloneDX **Vulnerability Disclosure Report** of the OpenJDK vulnerabilities:
+`https://github.com/adoptium/temurin-vdr-generator`. It is generated from the OpenJDK Vulnerability Group advisories
+(`https://openjdk.org/groups/vulnerability/advisories/`), enriched with the NVD description and ratings of each CVE. It
+replaces parsing the advisory pages. Checked on 2026-12-14, on the release `temurin-vdr-08-12-2026-48056159636`:
+
+- **Format**: CycloneDX 1.4 JSON, 617 KB, 263 `vulnerabilities` for 262 distinct CVEs, from 2019/04/16 to 2026/11/17
+  (every advisory, out-of-cycle ones included).
+- **Every vulnerability** has `id`, `description` (from NVD), `published`, `ratings` and one `affects` entry,
+  always the same `ref`, `pkg:github/openjdk/jdk`, with a version range in the Package URL `vers` syntax:
+  `vers:generic/11.0.27|17.0.15|21.0.7|24.0.1|8u452`. It lists, for each feature release of the CVE, **the last
+  affected version**, never a fixed version.
+- **Ratings**: `OpenJDK Vulnerability` (the score of the advisory, always present), and the ones of NVD (`nvd@nist.gov`,
+  `secalert_us@oracle.com` and CNAs) with their vector.
+- **Releases**: GitHub Releases of the repository, immutable, one at least per week (6 in the 3 weeks before the check),
+  the asset name contains the date and the run: `temurin-vdr-DD-MM-YYYY-<run_id>.json`. **One file covers every JDK
+  version**: the release does not depend on the JVM scanned.
+  `https://github.com/adoptium/temurin-vdr-generator/releases/latest` answers `302` with `Location` ending in the tag
+  of the last release, and the asset is at `.../releases/download/<tag>/<tag>.json` (checked: `200`).
+
+OSV.dev has no community OpenJDK package and NVD has no CVE for `eclipse:temurin` (0 for any version): measured on
+Temurin 21.0.7, NVD (`oracle:jdk:21.0.7`) finds 6 CVEs, 2 of which are not JDK ones, against 11 for the advisories.
+NVD lists exact quarterly versions, and the advisories say "and earlier". NVD is not used.
+
+### 4.2 Rule
+
+For a JVM of feature release `N` and version `V`, a CVE of the VDR is a finding when its range has a version `LAST_N` of
+release `N` and **`V` is lower than or equal to `LAST_N`**. A CVE with no version of release `N` is not a finding.
+
+Checked against the advisories on Temurin 21.0.7, with the VDR limited to the advisories up to 2026/01/20: the 11 CVEs
+found are the 11 that the HTML tables of the advisories give. With the whole VDR, 21.0.7 has 80 findings (60 for
+11.0.31).
+
+**Version comparison.** Numeric segments: `21.0.13.0.3` is above `21.0.13`, which is above `21.0.12.1`. `8u512` is
+`8.0.512` and `1.8.0_512` the same, a missing segment is `0` (`25` is `25.0.0`). The feature release is the first
+segment, `8` for `8uNNN`.
+
+**Fixed in.** The VDR does not say, so the `FIXED IN` column shows `-`. The last affected version of the release is not
+a fix, and a guess would be wrong for out-of-cycle releases (section 8). The advisory date is in the finding.
+
+### 4.3 Data kept
+
+CVE id, description, `published`, the `OpenJDK Vulnerability` rating and the NVD ratings, with their vector. The ratings
+are given, never computed. The advisory page of the OpenJDK rating (`.../advisories/YYYY-MM-DD`) is kept as the
+advisory reference of the finding, and the NVD page as its source.
+
+### 4.4 Limits of the source
+
+- **No lower bound.** `LAST_N` is the last affected version, so every older version of the release is reported, even one
+  older than the vulnerable code. A CVE introduced in a later update would be a false positive on an older JVM. The VDR
+  does not say, and there is no way to tell from it.
+- **A release not in the VDR.** A feature release no CVE lists (`22`, `23`, `24` after a few updates, `26` before its
+  first advisory) has no data: the JVM is **not scanned** (section 7), it is not reported clean.
+- **One CVE has no range**: `CVE-2020-14803` is in the VDR twice, the second entry without `versions`. An entry without
+  range is ignored, it is the one of the CVE with a range that counts.
+- **No component.** The VDR does not say which component (`hotspot`, `security-libs`, ...) a CVE is in.
+- **One source for every community vendor.** The vendor (`temurin`, `zulu`, `corretto`, `microsoft`, `liberica`,
+  `sapmachine`, `oracle`, `openjdk`) is only a label (`jvm:zulu`, `pkg:generic/zulu/openjdk@...`). The result of
+  `zulu:21.0.7` and of `temurin:21.0.7` is the same. No advisory feed of a vendor is read.
+- **The result is the OpenJDK one, not the vendor's** (see 4.5 for what it means).
+
+### 4.5 Limits specific to the vendor
+
+The scan answers one question: *is this version of the OpenJDK source affected, according to the OpenJDK advisories?* It
+cannot tell what a given vendor shipped.
+
+- **Patches done by a vendor are not known.** A vendor can fix a CVE in its own build **before** the OpenJDK update that
+  carries the fix (a backport, or an out-of-cycle build), or in a version the OpenJDK project does not release (a private
+  fork of an end of life release, such as 8 or 11 maintained by a vendor). The scan only compares the version number,
+  so it **reports the CVE although the build is fixed**: a false positive. The reverse does not happen because of a
+  vendor patch.
+- **Vendor builds that look older than they are.** A vendor build of a release the OpenJDK community no longer updates
+  can carry the fixes of later advisories under an old version number. Such a JVM is reported with CVEs it does not
+  have. The version printed by `java -version` is the only input, and it does not say.
+- **A vendor specific CVE is not reported.** A vulnerability in code that is not OpenJDK source is not in the OpenJDK
+  advisories, so it is missed: the JIT, garbage collectors, class library or installer a vendor adds or replaces (OpenJ9
+  of IBM Semeru, GraalVM, vendor tools and packaging, the bundled native libraries a vendor builds itself). Such vendors
+  are not accepted (`semeru`, `graalvm`), and a listed vendor with its own components is not covered for them either.
+- **A vendor's fix schedule differs.** A vendor can publish a fix later than the OpenJDK update (a build number or release
+  date after the advisory). The scan assumes a JVM at or above the OpenJDK fixed version is fixed. Whether the vendor
+  shipped that version at all, and when, is not checked.
+- **The version to give is the OpenJDK one.** `--jvm` takes the OpenJDK version of `java -version` (`21.0.7`), not the
+  product version of a vendor (a vendor's own release number, or a build number added after the version). An extra
+  trailing segment of a vendor build compares as a newer update, so it can make the JVM look fixed.
+- **Only the Red Hat build of OpenJDK has its own source** (section 5), because Red Hat publishes machine readable
+  data per product stream, with the builds that carry the fixes.
+
+**How to read a result.** A finding means *the OpenJDK source of that version is affected*. Check the advisory of the
+vendor, and update to the version of the vendor that carries the fix, before concluding the JVM is vulnerable. No finding
+means no OpenJDK advisory lists that version, not that the vendor's build is free of vulnerabilities.
+- **Dependency on a project.** The report is maintained by Adoptium, for Temurin. Its data is the OpenJDK advisories, so
+  it applies to the other OpenJDK vendors, but its availability and its schema (`vers`) are the ones of that repository.
+
+## 5. Red Hat build of OpenJDK case
+
+Red Hat tracks OpenJDK per **product stream**, with its own VEX and Security Data. Checked on 2026-12-14:
+
+- VEX product ids: `openjdk-<n>:java-<n>-openjdk-portable/...` with the streams `openjdk-1.8`, `openjdk-11`, `openjdk-17`,
+  `openjdk-21`, and the Windows variants `openjdk-<n>::windows`.
+- CPEs in the VEX: `cpe:/a:redhat:openjdk:1.8`, `:11`, `:17`, `:21`, and `cpe:/a:redhat:openjdk_els:11` for the extended
+  life support stream (`openjdk-11.els`).
+- Fixed entries are RPM or archive builds, for example `java-21-openjdk-1:21.0.13.1.2-1.2.el9`.
+- `https://access.redhat.com/hydra/rest/securitydata/cve.json?package=java-21-openjdk` lists the CVEs and the builds
+  affected or fixed.
+
+**Rule (proposed).** The same downstream path as the Red Hat components of an EAP SBOM: Hydra package search for
+`java-<n>-openjdk`, then the CSAF VEX of each CVE, matched on the stream `cpe:/a:redhat:openjdk:<n>`. The VEX state is
+authoritative: `fixed` and `known_not_affected` mean no finding, `known_affected` and `under_investigation` are reported
+with their analysis state. **The match is on the exact stream, not on the major of a product CPE**: the bug found in the
+EAP comparison (an 8.0 entry applied to an 8.1 image) must not be repeated (`openjdk-17` entries are never applied to a
+21 JVM).
+
+**Fixed in:** the Red Hat build that carries the fix (`21.0.13.1.2-1.1.el9`).
+
+The `--jvm redhat:VERSION` value carries no build number, so a `fixed` build cannot be compared with the JVM. See
+section 8.
+
+## 6. Findings
+
+One pseudo component per scan, type `platform`, purl `pkg:generic/<vendor>/openjdk@<version>`, so that it has a
+`bom-ref` for `affects`. It is added to the enriched SBOM only when a vulnerability affects it. In the table the
+component is named `jvm:<vendor>` with the version in the `VERSION` column. The detection property of the vulnerability
+is `wildfly-antenna:detection = openjdk-vdr` (community) or the Red Hat VEX properties (Red Hat). `ANALYSIS` appears
+for a Red Hat JVM, like for a downstream component.
+
+A CVE the scan already found on a component (OSV) is **not listed twice**: the JVM is added to the components it
+affects. Suppressions apply to the JVM findings as to the others (WildFly SBOMs only).
+
+The scan prints the JVM it scanned and the release of the VDR it used, for example
+`JVM: temurin:21.0.7, community build, 80 vulnerabilities (temurin-vdr-08-12-2026-48056159636)`.
+
+## 7. Failure behaviour
+
+Same as the other sources: the VDR is cached, and an unreachable GitHub falls back to the stale copy, then to nothing,
+with a warning. The JVM scan never fails the scan of the components, except an invalid `--jvm` value, which is an error
+before anything is scanned.
+
+A JVM that cannot be scanned (feature release no CVE of the VDR lists, VDR unreachable and not cached, Red Hat build
+of OpenJDK) is reported by one warning, for example `JVM redhat:21.0.7 not scanned: the Red Hat build of OpenJDK is not
+supported yet`, and it is **never** shown as clean.
+
+**Getting the VDR.** The tag of the last release is read from the `Location` of the `releases/latest` redirect (the
+redirect is not followed), then `<tag>.json` is downloaded over HTTPS. The checksum asset is not verified. The GitHub REST API is not
+used, so its limit of 60 unauthenticated requests per hour per IP address (58 left at the check) does not apply. The
+scanner prints the release it used (`temurin-vdr-08-12-2026`).
+
+Cache: bucket `openjdk_vdr`, the VDR reduced to what is used (id, description, published, ratings, `vers` range), keyed
+by the tag of the release. The latest release is looked up again after `--cache-max-age` (24 hours), a release
+already downloaded is never downloaded again since it is immutable.
+
+## 8. Open questions
+
+1. **Maven plugin.** `--no-jvm` exists, since the scan is on by default and changes the reference result. The Maven
+   plugin runs in the build JVM, which is not necessarily the server's JVM: the plugin should take the JVM from its
+   configuration, or skip the scan. Not done.
+2. **Red Hat build number.** `--jvm redhat:21.0.13` has no build, and VEX `fixed` entries are builds. Options: the version
+   of the RPM (`21.0.13.1.2`) with the build as an optional third part (`redhat:21.0.13.1.2-1.1`), or the stream only,
+   reporting the CVEs that the VEX still marks `known_affected` for it. The format of the `java -version` of a Red Hat
+   JVM has not been observed.
+3. **False positives of "and earlier"** (4.4). To measure on the 4 JVMs of this machine (Temurin 11.0.31, 17.0.16, 21.0.7,
+   25), for example against the CVEs NVD lists for the same versions.
+4. **Fixed in.** `> LAST_N` is the only exact statement. The fixed version could be derived as the next update after
+   `LAST_N`, but an out-of-cycle release (`21.0.12.1`) makes that a guess.
+5. **Is it part of the `main` docs.** The Red Hat case belongs to the `eap-doc` branch like the other Red Hat
+   documentation. The `main` docs would carry the community case only.
+6. **GraalVM, Semeru and other vendors.** Not accepted for now (not HotSpot/OpenJDK source builds, or a distinct release
+   cycle).
+7. **Limits of github.com itself.** GitHub documents no limit for the `releases/latest` redirect or for a release asset,
+   so a build server with no cache is expected to work, but this was not stress tested. Without the cache, each scan
+   downloads about 600 KB.

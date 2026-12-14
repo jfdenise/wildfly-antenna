@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.Objects;
 
 import org.wildfly.cve.scanner.ScanLog;
+import org.wildfly.cve.scanner.jvm.JvmSpec;
 
 /**
  * Settings of a scan.
@@ -47,6 +48,7 @@ public final class ScanOptions {
     private final boolean nvdFallback;
     private final String cpeMappings;
     private final String nvdApiKey;
+    private final JvmSpec jvm;
     private final ScanLog log;
 
     private ScanOptions(final Builder builder) {
@@ -61,6 +63,7 @@ public final class ScanOptions {
         this.nvdFallback = builder.nvdFallback;
         this.cpeMappings = builder.cpeMappings;
         this.nvdApiKey = builder.nvdApiKey;
+        this.jvm = builder.jvm;
         this.log = builder.log;
     }
 
@@ -159,6 +162,14 @@ public final class ScanOptions {
     }
 
     /**
+     * @return the JVM whose vulnerabilities are reported with the ones of the components, {@code null} (the default
+     *         of the library) for none
+     */
+    public JvmSpec jvm() {
+        return jvm;
+    }
+
+    /**
      * @return the log receiving the progress of the scan
      */
     public ScanLog log() {
@@ -177,6 +188,7 @@ public final class ScanOptions {
         private boolean nvdFallback;
         private String cpeMappings;
         private String nvdApiKey;
+        private JvmSpec jvm;
         private ScanLog log = ScanLog.NONE;
 
         private Builder() {
@@ -279,6 +291,16 @@ public final class ScanOptions {
          */
         public Builder nvdApiKey(final String nvdApiKey) {
             this.nvdApiKey = nvdApiKey == null || nvdApiKey.isBlank() ? null : nvdApiKey.trim();
+            return this;
+        }
+
+        /**
+         * @param jvm the JVM whose OpenJDK vulnerabilities are reported with the ones of the components, {@code null}
+         *        (the default) for none
+         * @return this builder
+         */
+        public Builder jvm(final JvmSpec jvm) {
+            this.jvm = jvm;
             return this;
         }
 
