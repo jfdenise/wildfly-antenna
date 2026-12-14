@@ -10,8 +10,6 @@ import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -25,54 +23,20 @@ import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.util.Json;
 
 /**
- * Client of the list of the Eclipse Temurin releases published by the Adoptium API, used to tell whether the version of
- * a JVM exists: the Temurin VDR only gives the last affected version of a vulnerability, so an invented version would
- * be reported with no vulnerability, or with all of them.
+ * Client of the list of the OpenJDK versions published by the Adoptium API, used to tell whether the version of a JVM
+ * exists: the VDR only gives the last affected version of a vulnerability, so an invented version would be reported
+ * with no vulnerability, or with all of them. The updates and the patches ({@code 21.0.13}, {@code 21.0.13.1}) are
+ * defined by the OpenJDK project, every build derived from it has the same ones, so the list of Temurin is the list of
+ * the versions. The build ({@code +2} of {@code 21.0.13.1+2-LTS}) does not fix anything and is not compared.
  * <p>
- * A release is its version and its build ({@code 21.0.13.1+2-LTS} is {@code 21.0.13.1}, build {@code 2}).
- * <p>
- * The list of a feature release is a few hundred bytes, it is cached per release. It is empty for a release that is not
- * a Temurin one ({@code 2}, {@code 9}). The versions are only checked from {@link #FIRST_CHECKED}. When Adoptium cannot be reached the cached list is used, however old, after a
- * warning.
+ * The list of a feature release is a few hundred bytes, it is cached per release. It is empty for a release that does
+ * not exist ({@code 2}, {@code 9}). The versions are only checked from {@link #FIRST_CHECKED}. When Adoptium cannot be
+ * reached the cached list is used, however old, after a warning.
  */
 public final class AdoptiumReleases {
 
     /** The first feature release whose versions are checked, for the older ones only the release is. */
     public static final int FIRST_CHECKED = 17;
-
-    private static final Pattern BUILD = Pattern.compile("\\+(\\d+)");
-
-    /**
-     * A Temurin release.
-     *
-     * @param version its numbers, {@code 21.0.13.1}
-     * @param build its build, {@code 2}, {@code null} if the notation has none
-     */
-    public record Release(JvmVersion version, Integer build) {
-
-        /**
-         * @param value a version of {@code java -version}, {@code 21.0.13.1+2-LTS}
-         * @return the release, empty if the value is not a version
-         */
-        static Optional<Release> parse(final String value) {
-            final Matcher matcher = BUILD.matcher(value);
-            return JvmVersion.parse(value)
-                    .map(version -> new Release(version, matcher.find() ? Integer.valueOf(matcher.group(1)) : null));
-        }
-    }
-
-    /**
-     * Tells whether a version, and its build if it has one, is one of the releases. A version with no build matches
-     * any build of it: {@code java -version} users often give the numbers only.
-     *
-     * @param releases the releases of the feature release
-     * @param version the numbers of the version
-     * @param build its build, {@code null} if none was given
-     * @return {@code true} if there is such a release
-     */
-    public static boolean contains(final Set<Release> releases, final JvmVersion version, final Integer build) {
-        return releases.stream().anyMatch(r -> r.version().equals(version) && (build == null || build.equals(r.build())));
-    }
 
     private static final String URL = "https://api.adoptium.net/v3/info/release_versions"
             + "?release_type=ga&page_size=100&sort_order=DESC&version=%5B";
@@ -98,10 +62,10 @@ public final class AdoptiumReleases {
 
     /**
      * @param feature the feature release, {@code 21}
-     * @return its Temurin releases, empty if Adoptium knows none
+     * @return the versions of its releases, without the build, empty if Adoptium knows none
      * @throws LookupException if Adoptium cannot be reached and no list is cached
      */
-    public Set<Release> releases(final int feature) {
+    public Set<JvmVersion> releases(final int feature) {
         final String key = Integer.toString(feature);
         final Optional<JsonNode> fresh = cache.getFresh(CacheBucket.OPENJDK_RELEASES, key, maxAge);
         if (fresh.isPresent()) {
@@ -116,7 +80,7 @@ public final class AdoptiumReleases {
             if (cached.isEmpty()) {
                 throw e;
             }
-            log.warn("Failed to get the Temurin " + feature + " releases (" + e.getMessage() + "), using the last copy");
+            log.warn("Failed to get the OpenJDK " + feature + " releases (" + e.getMessage() + "), using the last copy");
             return read(cached.get());
         }
     }
@@ -137,11 +101,11 @@ public final class AdoptiumReleases {
         return reduced;
     }
 
-    private static Set<Release> read(final JsonNode reduced) {
-        final Set<Release> releases = new LinkedHashSet<>();
+    private static Set<JvmVersion> read(final JsonNode reduced) {
+        final Set<JvmVersion> versions = new LinkedHashSet<>();
         for (String version : Json.strings(reduced, "versions")) {
-            Release.parse(version).ifPresent(releases::add);
+            JvmVersion.parse(version).ifPresent(versions::add);
         }
-        return releases;
+        return versions;
     }
 }

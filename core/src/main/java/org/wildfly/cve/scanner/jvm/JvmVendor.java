@@ -11,11 +11,15 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * The vendors of OpenJDK builds that can be scanned: Eclipse Temurin, scanned with the Temurin VDR, and the Red Hat
- * build of OpenJDK, which has its own data.
+ * The vendors of OpenJDK builds that can be scanned. The updates and the patches ({@code 21.0.13}, {@code 21.0.13.1})
+ * are defined by the OpenJDK project, so Eclipse Temurin and every other build derived from OpenJDK are scanned with
+ * the same community data, by their version. The Red Hat build of OpenJDK has its own data: it backports fixes, and
+ * its version is the one of its package.
  */
 public enum JvmVendor {
     TEMURIN("temurin", "adoptium", "adoptopenjdk"),
+    /** Any other build derived from OpenJDK: Oracle OpenJDK, Zulu, Corretto, Microsoft, Liberica, SapMachine, ... */
+    OPENJDK("openjdk"),
     REDHAT("redhat", "red hat");
 
     private final String id;
@@ -67,17 +71,18 @@ public enum JvmVendor {
 
     /**
      * @param javaVendor the {@code java.vendor} property of a JVM, {@code Eclipse Adoptium} for Temurin
-     * @return the vendor, empty if it is not one of the known ones
+     * @return the vendor, {@link #OPENJDK} if it is not Temurin nor Red Hat
      */
-    public static Optional<JvmVendor> fromJavaVendor(final String javaVendor) {
+    public static JvmVendor fromJavaVendor(final String javaVendor) {
         if (javaVendor == null) {
-            return Optional.empty();
+            return OPENJDK;
         }
         final String lower = javaVendor.toLowerCase(Locale.ROOT);
-        // Eclipse Adoptium builds are Temurin, only the vendor named Eclipse is as generic as OpenJDK itself
+        // Eclipse Adoptium builds are Temurin
         if (lower.contains("eclipse")) {
-            return Optional.of(TEMURIN);
+            return TEMURIN;
         }
-        return Arrays.stream(values()).filter(v -> v.javaVendors.stream().anyMatch(lower::contains)).findFirst();
+        return Arrays.stream(values()).filter(v -> v != OPENJDK && v.javaVendors.stream().anyMatch(lower::contains))
+                .findFirst().orElse(OPENJDK);
     }
 }

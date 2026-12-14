@@ -8,6 +8,8 @@ package org.wildfly.cve.scanner.jvm;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.redhat.OpenJdkVex;
@@ -24,14 +26,17 @@ public record JvmSpec(JvmVendor vendor, String version, JvmVersion parsed) {
     /** The numbers of the version of a Red Hat build of OpenJDK: {@code 21.0.13.1.2}. */
     private static final int RED_HAT_SEGMENTS = 5;
 
+    /** Pattern to extract the 5-segment package version (and optional build) from Red Hat vendor version strings. */
+    private static final Pattern RED_HAT_VERSION = Pattern.compile("(\\d+(?:\\.\\d+){4}(?:-[0-9]+(?:\\.[0-9]+)*)?)");
+
     /** Runtimes whose vulnerabilities are not in the OpenJDK advisories: OpenJ9 (IBM Semeru) and GraalVM. */
     private static final List<String> UNSUPPORTED = List.of("semeru", "openj9", "ibm", "graalvm");
 
     private static final String USAGE = "Expected VENDOR:VERSION.\n"
-            + "  VENDOR  one of: " + String.join(", ", JvmVendor.ids()) + "\n"
+            + "  VENDOR  one of: " + String.join(", ", JvmVendor.ids()) + " (openjdk for any other build of OpenJDK)\n"
             + "  VERSION the output of 'java -version', e.g. 21.0.7, 17.0.16, 11.0.31, 8u452, 25\n"
             + "          for redhat the version of the package, e.g. 21.0.13.1.2 or 21.0.13.1.2-1.0 with the build\n"
-            + "Examples: --jvm temurin:21.0.7   --jvm redhat:21.0.13.1.2   --jvm temurin:17.0.16";
+            + "Examples: --jvm temurin:21.0.7   --jvm openjdk:17.0.16   --jvm redhat:21.0.13.1.2";
 
     /**
      * @param value the value of {@code --jvm}, {@code VENDOR:VERSION}
@@ -87,23 +92,29 @@ public record JvmSpec(JvmVendor vendor, String version, JvmVersion parsed) {
     }
 
     /**
-     * The JVM running the scanner, from its {@code java.vendor} and {@code java.version} properties. Only Temurin and
-     * the Red Hat build are scanned, the other vendors are not.
+     * The JVM running the scanner, from its {@code java.vendor} and {@code java.version} properties. Temurin and the
+     * Red Hat build have their vendor, any other build is {@code openjdk}.
      *
      * @param log receives the warning
-     * @return the JVM, empty, after a warning, if its vendor is not supported or its version cannot be read
+     * @return the JVM, empty, after a warning, if it is not an OpenJDK build the scan supports or its version cannot be
+     *         read
      */
     public static Optional<JvmSpec> running(final ScanLog log) {
         return of(System.getProperty("java.vendor"), System.getProperty("java.vm.name"),
-                System.getProperty("java.version"), log);
+                System.getProperty("java.version"), System.getProperty("java.vendor.version"), log);
     }
 
     static Optional<JvmSpec> of(final String javaVendor, final String javaVersion, final ScanLog log) {
-        return of(javaVendor, null, javaVersion, log);
+        return of(javaVendor, null, javaVersion, null, log);
     }
 
     static Optional<JvmSpec> of(final String javaVendor, final String vmName, final String javaVersion,
             final ScanLog log) {
+        return of(javaVendor, vmName, javaVersion, null, log);
+    }
+
+    static Optional<JvmSpec> of(final String javaVendor, final String vmName, final String javaVersion,
+            final String javaVendorVersion, final ScanLog log) {
         final String runtime = ((javaVendor == null ? "" : javaVendor) + " " + (vmName == null ? "" : vmName))
                 .toLowerCase(Locale.ROOT);
         if (UNSUPPORTED.stream().anyMatch(runtime::contains)) {
@@ -111,18 +122,26 @@ public record JvmSpec(JvmVendor vendor, String version, JvmVersion parsed) {
                     + " is IBM Semeru, OpenJ9 or GraalVM, whose vulnerabilities are not in the OpenJDK advisories");
             return Optional.empty();
         }
+        final JvmVendor vendor = JvmVendor.fromJavaVendor(javaVendor);
+        if (vendor.redHat()) {
+            final Optional<String> packageVersion = extractRedHatVersion(javaVendorVersion != null ? javaVendorVersion : javaVersion);
+            if (packageVersion.isPresent()) {
+                final Optional<JvmVersion> parsed = JvmVersion.parse(packageVersion.get());
+                if (parsed.isPresent()) {
+                    final JvmSpec spec = new JvmSpec(vendor, packageVersion.get(), parsed.get());
+                    final Optional<String> problem = spec.redHatProblem();
+                    if (problem.isEmpty()) {
+                        return Optional.of(spec);
+                    }
+                }
+            }
+        }
         final Optional<JvmVersion> parsed = JvmVersion.parse(javaVersion);
         if (parsed.isEmpty()) {
             log.warn("The JVM is not scanned: its version '" + javaVersion + "' is not an OpenJDK version, use --jvm");
             return Optional.empty();
         }
-        final Optional<JvmVendor> vendor = JvmVendor.fromJavaVendor(javaVendor);
-        if (vendor.isEmpty()) {
-            log.warn("The JVM is not scanned: its vendor '" + javaVendor + "' is not supported, only Eclipse Temurin and "
-                    + "the Red Hat build of OpenJDK are");
-            return Optional.empty();
-        }
-        final JvmSpec spec = new JvmSpec(vendor.get(), javaVersion.trim(), parsed.get());
+        final JvmSpec spec = new JvmSpec(vendor, javaVersion.trim(), parsed.get());
         final Optional<String> problem = spec.redHatProblem();
         if (problem.isPresent()) {
             // java.version is the version of the source, the one of the package is needed
@@ -132,19 +151,19 @@ public record JvmSpec(JvmVendor vendor, String version, JvmVersion parsed) {
         return Optional.of(spec);
     }
 
+    private static Optional<String> extractRedHatVersion(final String value) {
+        if (value == null) {
+            return Optional.empty();
+        }
+        final Matcher matcher = RED_HAT_VERSION.matcher(value);
+        return matcher.find() ? Optional.of(matcher.group(1)) : Optional.empty();
+    }
+
     /**
      * @return the feature release, {@code 21} for {@code 21.0.7}
      */
     public int feature() {
         return parsed.feature();
-    }
-
-    /**
-     * @return the build the version gives, {@code 2} for {@code 21.0.13.1+2-LTS}, {@code null} if it gives none
-     */
-    public Integer build() {
-        final java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\+(\\d+)").matcher(version);
-        return matcher.find() ? Integer.valueOf(matcher.group(1)) : null;
     }
 
     /**

@@ -189,11 +189,12 @@ COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN
   exploitation, as a percentage.
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains
   that these were matched by CPE and not by exact package and version.
-- The JVM is listed as a component named `jvm:<vendor>`, with its version, and no `FIXED IN` for Temurin (the source
-  does not give one). A JVM that cannot be scanned is reported by a warning, never as clean. The findings for Temurin are
-  those of the OpenJDK source: a fix Adoptium made in its own build is not known, see
-  [the limits](jvm.md#45-limits-specific-to-the-vendor). Only Temurin and the Red Hat build are supported: a running JVM
-  of another vendor is not scanned (warning), and `--jvm zulu:...` or `--jvm semeru:...` is an error. A running Red Hat
+- The JVM is listed as a component named `jvm:<vendor>`, with its version, and no `FIXED IN` for a community build (the
+  source does not give one). A JVM that cannot be scanned, or whose version does not exist, is reported by a warning
+  (in red on a terminal), never as clean. The findings of a community build (`temurin`, `openjdk` for any other build of
+  OpenJDK: Zulu, Corretto, ...) are those of the OpenJDK source: a fix a vendor made in its own build is not known, see
+  [the limits](jvm.md#45-limits-specific-to-the-build). A running JVM of another vendor is scanned as `openjdk`;
+  Semeru, OpenJ9 and GraalVM are not (warning), and `--jvm semeru:...` is an error. A running Red Hat
   build of OpenJDK is not scanned either (warning), `java -version` does not give the version of its package: use
   `--jvm redhat:<version of the package>`.
 

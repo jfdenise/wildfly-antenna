@@ -598,7 +598,7 @@ class CveScannerTest {
         assertThat(between.vulnerabilities()).extracting(VulnerabilityRecord::id)
                 .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
         assertThat(warnings).anyMatch(w -> w.contains("temurin:21.0.8 not scanned")
-                && w.contains("not a version of Eclipse Temurin 21"));
+                && w.contains("not a version of OpenJDK 21"));
         assertThat(services.requested).noneMatch(u -> u.contains("temurin-vdr-generator"));
     }
 
@@ -613,20 +613,30 @@ class CveScannerTest {
     }
 
     @Test
-    void theBuildOfATemurinJvmMustExist() throws IOException {
+    void anyOpenJdkBuildIsScannedWithTheVdrByItsVersion() throws IOException {
         vdr();
-        adoptium(21, "21.0.13.1+2-LTS", "21.0.13+9-LTS");
+        adoptium(21, "21.0.13+9-LTS", "21.0.7+6-LTS");
 
-        // The notation of the release, the same without the suffix, and the numbers only
+        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("openjdk:21.0.7")).log(recording()).build());
+        final ScanResult missing = scan(ScanOptions.builder().jvm(jvm("openjdk:21.0.8")).log(recording()).build());
+
+        assertThat(result.jvm()).isNotNull();
+        assertThat(result.jvm().name()).isEqualTo("openjdk");
+        assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id).contains("CVE-2026-0002");
+        assertThat(missing.jvm()).isNull();
+        assertThat(warnings).anyMatch(w -> w.contains("openjdk:21.0.8 not scanned")
+                && w.contains("not a version of OpenJDK 21"));
+        assertThat(services.requested).noneMatch(u -> u.contains("redhat.com") && u.contains("openjdk"));
+    }
+
+    @Test
+    void theBuildOfAJvmIsNotCompared() throws IOException {
+        vdr();
+        adoptium(21, "21.0.13.1+2-LTS");
+
         assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+2-LTS")).build()).jvm()).isNotNull();
-        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+2")).build()).jvm()).isNotNull();
-        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1")).build()).jvm()).isNotNull();
-
-        final ScanResult result = scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+100")).log(recording()).build());
-
-        assertThat(result.jvm()).isNull();
-        assertThat(warnings).anyMatch(w -> w.contains("temurin:21.0.13.1+100 not scanned")
-                && w.contains("not a version of Eclipse Temurin 21"));
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1+100")).build()).jvm()).isNotNull();
+        assertThat(scan(ScanOptions.builder().jvm(jvm("temurin:21.0.13.1-foo")).build()).jvm()).isNotNull();
     }
 
     @Test

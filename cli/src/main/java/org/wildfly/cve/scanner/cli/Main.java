@@ -92,8 +92,8 @@ public final class Main implements Callable<Integer> {
 
     @Option(names = "--jvm", paramLabel = "VENDOR:VERSION", description = "The JVM the server runs on, whose OpenJDK "
             + "vulnerabilities are reported (default: the JVM running the scanner). VENDOR is one of: "
-            + "temurin, redhat. VERSION is the one "
-            + "of 'java -version', e.g. temurin:21.0.7, temurin:17.0.16. For the Red Hat build of "
+            + "temurin, redhat, or openjdk for any other build of OpenJDK (Zulu, Corretto, Oracle OpenJDK, ...). "
+            + "VERSION is the one of 'java -version', e.g. temurin:21.0.7, openjdk:17.0.16. For the Red Hat build of "
             + "OpenJDK (21 and later), the full version of its package is needed, as 'java -version' does not show "
             + "it ('rpm -q java-21-openjdk'), e.g. redhat:21.0.13.1.2 or redhat:21.0.13.1.2-1.0 with the build.")
     private String jvm;

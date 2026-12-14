@@ -91,14 +91,10 @@ class AdoptiumReleasesTest {
         return JvmVersion.parse(value).orElseThrow();
     }
 
-    private static AdoptiumReleases.Release release(final String value, final Integer build) {
-        return new AdoptiumReleases.Release(version(value), build);
-    }
-
     @Test
-    void theReleasesAreTheOpenJdkVersionsWithTheirBuild() {
-        assertThat(releases().releases(21)).containsExactlyInAnyOrder(release("21.0.13.1", 2),
-                release("21.0.13", 9), release("21", 35));
+    void theVersionsAreTheOpenJdkOnesWithoutTheBuild() {
+        assertThat(releases().releases(21)).containsExactlyInAnyOrder(version("21.0.13.1"), version("21.0.13"),
+                version("21"));
         assertThat(adoptium.requested).singleElement().asString()
                 .contains("api.adoptium.net/v3/info/release_versions").contains("release_type=ga")
                 .endsWith("version=%5B21,22)");
@@ -106,22 +102,7 @@ class AdoptiumReleasesTest {
 
     @Test
     void anExtraSegmentMakesAnotherVersion() {
-        final var releases = releases().releases(21);
-
-        assertThat(AdoptiumReleases.contains(releases, version("21.0.13.1"), null)).isTrue();
-        assertThat(AdoptiumReleases.contains(releases, version("21.0.13.2"), null)).isFalse();
-        assertThat(AdoptiumReleases.contains(releases, version("21.0.12"), null)).isFalse();
-    }
-
-    @Test
-    void aBuildMustBeTheOneOfTheVersion() {
-        final var releases = releases().releases(21);
-
-        assertThat(AdoptiumReleases.contains(releases, version("21.0.13.1"), 2)).isTrue();
-        assertThat(AdoptiumReleases.contains(releases, version("21.0.13.1"), 100)).isFalse();
-        // The build of another version does not count
-        assertThat(AdoptiumReleases.contains(releases, version("21.0.13.1"), 9)).isFalse();
-        assertThat(AdoptiumReleases.contains(releases, version("21"), 35)).isTrue();
+        assertThat(releases().releases(21)).doesNotContain(version("21.0.13.2"), version("21.0.12"));
     }
 
     @Test
@@ -154,7 +135,7 @@ class AdoptiumReleasesTest {
         CacheAges.age(dir, Duration.ofDays(2));
         adoptium.failing = true;
 
-        assertThat(releases().releases(21)).contains(release("21.0.13", 9));
+        assertThat(releases().releases(21)).contains(version("21.0.13"));
         assertThat(warnings).singleElement().asString().contains("using the last copy");
     }
 
