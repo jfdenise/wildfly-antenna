@@ -181,7 +181,7 @@ rule.security-manager.platforms=11
 rule.security-manager.reason=requires the Java Security Manager, which Jakarta EE 11 does not support
 rule.security-manager.min-java=24
 rule.security-manager.java-reason=requires the Java Security Manager, which Java 24 and later permanently disable (JEP 486)
-rule.security-manager.ids=CVE-2017-5648, CVE-2026-15560
+rule.security-manager.ids=CVE-2026-15560, CVE-2026-147584
 ```
 
 | Key | Value |
@@ -195,9 +195,16 @@ rule.security-manager.ids=CVE-2017-5648, CVE-2026-15560
 A rule needs `platforms`, `min-java` or both. The vulnerabilities are **curated, not guessed from their text**: the
 description of a vulnerability cannot tell one that **requires** the Security Manager from one that it **mitigates**
 (CVE-2020-9484 says "the default unless a SecurityManager is used", the Security Manager is a mitigation there).
-Only list a vulnerability that cannot be exploited without the environment. The curated ones are CVE-2017-5648 (Tomcat,
-"when running an untrusted application under a SecurityManager") and CVE-2026-15560 (openjdk-orb, "when EAP runs with
--secmgr").
+Only list a vulnerability that cannot be exploited without the environment. The curated ones are:
+
+| Vulnerability | Why it needs the Security Manager |
+|---|---|
+| CVE-2026-15560 | openjdk-orb: "when EAP runs with -secmgr". |
+| CVE-2026-147584 | `jboss-vfs`: `VirtualFilePermission.implies()` is only reached through `SecurityManager.checkPermission()`: the 9 places of `VirtualFile` that build a `VirtualFilePermission` are all guarded by `System.getSecurityManager() != null`. Red Hat: "exploitation relies on an active Java SecurityManager". |
+
+`jboss-vfs` 3.3.2.Final is in both the EE 10 and the EE 11 servers of 41.0.1.Final. CVE-2026-147584 is not reported by
+a scan today: OSV does not know it (404) and NVD has it as "Awaiting Analysis". The rule marks it whenever a scan
+reports it.
 
 On the two servers of 41.0.1.Final, both scans have the same 21 vulnerabilities, and none of them is curated, so the
 rule marks nothing today. The rule is covered by unit tests.

@@ -42,12 +42,12 @@ class PlatformFindingRulesTest {
 
     @Test
     void aCuratedVulnerabilityIsNotApplicableOnEe11ButKept() {
-        final VulnerabilityRecord vulnerability = vulnerability("CVE-2017-5648", "Tomcat request leak");
+        final VulnerabilityRecord vulnerability = vulnerability("CVE-2026-147584", "jboss-vfs path permission");
         final List<VulnerabilityRecord> all = List.of(vulnerability);
 
         final List<String> marked = RULES.apply(all, ee11());
 
-        assertThat(marked).containsExactly("CVE-2017-5648");
+        assertThat(marked).containsExactly("CVE-2026-147584");
         assertThat(all).hasSize(1);
         assertThat(vulnerability.analysis().state()).isEqualTo(AnalysisState.NOT_AFFECTED);
         assertThat(vulnerability.analysis().justification()).isEqualTo(Justification.REQUIRES_ENVIRONMENT);
@@ -106,12 +106,21 @@ class PlatformFindingRulesTest {
     }
 
     @Test
+    void everyCuratedSecurityManagerVulnerabilityIsMarkedOnEe11() {
+        final List<VulnerabilityRecord> all = List.of(vulnerability("CVE-2026-15560", "ORB"),
+                vulnerability("CVE-2026-147584", "jboss-vfs"),
+                vulnerability("CVE-2020-9484", "Tomcat, the default unless a SecurityManager is used"));
+
+        assertThat(RULES.apply(all, ee11())).containsExactly("CVE-2026-15560", "CVE-2026-147584");
+    }
+
+    @Test
     void aCuratedVulnerabilityIsNotApplicableOnJava24AndLater() {
-        final VulnerabilityRecord vulnerability = vulnerability("CVE-2017-5648", "Tomcat request leak");
+        final VulnerabilityRecord vulnerability = vulnerability("CVE-2026-147584", "jboss-vfs path permission");
 
         final List<String> marked = RULES.apply(List.of(vulnerability), ee10(), jvm("temurin:25.0.1"));
 
-        assertThat(marked).containsExactly("CVE-2017-5648");
+        assertThat(marked).containsExactly("CVE-2026-147584");
         assertThat(vulnerability.analysis().state()).isEqualTo(AnalysisState.NOT_AFFECTED);
         assertThat(vulnerability.analysis().detail()).contains("on Java 25", "rule security-manager", "JEP 486")
                 .doesNotContain("Jakarta EE");
@@ -120,7 +129,7 @@ class PlatformFindingRulesTest {
 
     @Test
     void aCuratedVulnerabilityStillAppliesOnJava21AndEe10() {
-        final VulnerabilityRecord vulnerability = vulnerability("CVE-2017-5648", "Tomcat request leak");
+        final VulnerabilityRecord vulnerability = vulnerability("CVE-2026-147584", "jboss-vfs path permission");
         assertThat(RULES.apply(List.of(vulnerability), ee10(), jvm("temurin:21.0.7"))).isEmpty();
         assertThat(vulnerability.analysis()).isNull();
     }
@@ -128,20 +137,20 @@ class PlatformFindingRulesTest {
     @Test
     void theJavaConditionHoldsWhateverThePlatform() {
         final PlatformDetection unknown = PlatformDetection.detect(List.of(), PLATFORMS);
-        final VulnerabilityRecord vulnerability = vulnerability("CVE-2017-5648", "Tomcat request leak");
-        assertThat(RULES.apply(List.of(vulnerability), unknown, jvm("openjdk:24"))).containsExactly("CVE-2017-5648");
+        final VulnerabilityRecord vulnerability = vulnerability("CVE-2026-147584", "jboss-vfs path permission");
+        assertThat(RULES.apply(List.of(vulnerability), unknown, jvm("openjdk:24"))).containsExactly("CVE-2026-147584");
     }
 
     @Test
     void theReasonSaysBothTheJavaReleaseAndThePlatform() {
-        final VulnerabilityRecord vulnerability = vulnerability("CVE-2017-5648", "Tomcat request leak");
+        final VulnerabilityRecord vulnerability = vulnerability("CVE-2026-147584", "jboss-vfs path permission");
         RULES.apply(List.of(vulnerability), ee11(), jvm("temurin:24.0.1"));
         assertThat(vulnerability.notApplicable()).contains("on Jakarta EE 11", "on Java 24", " and ");
     }
 
     @Test
     void theJavaConditionNeedsAJvm() {
-        final VulnerabilityRecord vulnerability = vulnerability("CVE-2017-5648", "Tomcat request leak");
+        final VulnerabilityRecord vulnerability = vulnerability("CVE-2026-147584", "jboss-vfs path permission");
         assertThat(RULES.apply(List.of(vulnerability), ee10(), null)).isEmpty();
     }
 

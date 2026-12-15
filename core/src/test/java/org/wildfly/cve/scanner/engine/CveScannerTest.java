@@ -160,10 +160,10 @@ class CveScannerTest {
 
     @Test
     void aCuratedSecurityManagerVulnerabilityIsKeptButNotApplicableOnEe11() throws IOException {
-        services.osvVulnerability("GHSA-bbbb", "CVE-2017-5648", "Request leak under a SecurityManager");
+        services.osvVulnerability("GHSA-bbbb", "CVE-2026-147584", "jboss-vfs path permission under a SecurityManager");
         addServletApi("6.1.0");
 
-        final VulnerabilityRecord ee11 = find(scan(ScanOptions.builder().build()), "CVE-2017-5648");
+        final VulnerabilityRecord ee11 = find(scan(ScanOptions.builder().build()), "CVE-2026-147584");
 
         assertThat(ee11).isNotNull();
         assertThat(ee11.analysis().state()).isEqualTo(AnalysisState.NOT_AFFECTED);
@@ -172,10 +172,10 @@ class CveScannerTest {
 
     @Test
     void aCuratedSecurityManagerVulnerabilityIsNotMarkedOnEe10() throws IOException {
-        services.osvVulnerability("GHSA-bbbb", "CVE-2017-5648", "Request leak under a SecurityManager");
+        services.osvVulnerability("GHSA-bbbb", "CVE-2026-147584", "jboss-vfs path permission under a SecurityManager");
         addServletApi("6.0.0");
 
-        final VulnerabilityRecord ee10 = find(scan(ScanOptions.builder().build()), "CVE-2017-5648");
+        final VulnerabilityRecord ee10 = find(scan(ScanOptions.builder().build()), "CVE-2026-147584");
 
         assertThat(ee10.analysis()).isNull();
         assertThat(ee10.notApplicable()).isNull();
