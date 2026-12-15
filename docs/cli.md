@@ -42,8 +42,7 @@ The input is one of:
 The scan prints a findings table, see [Findings table](#findings-table), and also writes the enriched SBOM.
 
 With `--manifest`, the input is instead one or more WildFly channel manifests, given by their Maven coordinates
-`groupId:artifactId:version`, or `groupId:artifactId` for the latest final version (no Alpha, Beta, CR or SNAPSHOT). They are resolved with the Maven settings of the user (else Maven Central and the Red Hat,
-JBoss and Spring repositories), the manifests they require are scanned too, and every stream with a fixed version is scanned
+`groupId:artifactId:version`, or `groupId:artifactId` for the latest final version (no Alpha, Beta, CR or SNAPSHOT). They are resolved from Maven Central (the local Maven repository is used as a cache), the manifests they require are scanned too, and every stream with a fixed version is scanned
 as a Maven component. No SBOM is written, only the findings table is printed. `--output` cannot be used with it.
 
 ## Options

@@ -5,26 +5,41 @@
 
 package org.wildfly.cve.scanner.manifest;
 
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
-import org.jboss.galleon.universe.maven.MavenArtifact;
-import org.jboss.galleon.universe.maven.repo.MavenRepoManager;
+import org.apache.maven.repository.internal.MavenRepositorySystemUtils;
+import org.eclipse.aether.DefaultRepositorySystemSession;
+import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.repository.LocalRepository;
+import org.eclipse.aether.supplier.RepositorySystemSupplier;
+import org.wildfly.channel.Channel;
 import org.wildfly.channel.ChannelManifest;
 import org.wildfly.channel.ChannelManifestMapper;
 import org.wildfly.channel.ManifestRequirement;
 import org.wildfly.channel.MavenCoordinate;
-import org.wildfly.glow.maven.MavenResolver;
+import org.wildfly.channel.maven.VersionResolverFactory;
+import org.wildfly.channel.spi.MavenVersionsResolver;
+import org.wildfly.channel.version.VersionMatcher;
 
 /**
  * Resolves channel manifests from Maven, and the manifests they require.
  */
 public final class ManifestResolver {
+
+    private static final String CENTRAL_URL = "https://repo1.maven.org/maven2/";
+    /** Versions that are not final: Alpha, Beta, Milestone, CR, RC and SNAPSHOT. */
+    private static final Pattern NOT_FINAL = Pattern
+            .compile("(?i)[.-](alpha|beta|m|cr|rc|snapshot)\\d*([.-]|$)");
 
     private final Function<MavenCoordinate, ChannelManifest> loader;
     private final Function<MavenCoordinate, String> latestVersion;
@@ -41,42 +56,43 @@ public final class ManifestResolver {
     }
 
     /**
-     * Creates a resolver reaching the Maven repositories configured for WildFly Glow: the Maven settings of the user
-     * if any, else Maven Central, the Red Hat GA, JBoss and Spring repositories. The local Maven repository is used as a
+     * Creates a resolver reaching Maven Central. The local Maven repository ({@code ~/.m2/repository}) is used as a
      * cache.
      *
      * @return the resolver
      */
     public static ManifestResolver maven() {
-        final MavenRepoManager maven;
-        try {
-            maven = MavenResolver.newMavenResolver();
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Cannot create the Maven resolver: " + e.getMessage(), e);
-        }
+        final RepositorySystem system = new RepositorySystemSupplier().get();
+        final DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession();
+        session.setLocalRepositoryManager(system.newLocalRepositoryManager(session,
+                new LocalRepository(Path.of(System.getProperty("user.home"), ".m2", "repository").toFile())));
+        final Channel channel = new Channel.Builder().addRepository("central", CENTRAL_URL).build();
+        final MavenVersionsResolver maven = new VersionResolverFactory(system, session).create(channel);
         return new ManifestResolver(coordinate -> load(maven, coordinate), coordinate -> latest(maven, coordinate));
     }
 
-    private static String latest(final MavenRepoManager maven, final MavenCoordinate coordinate) {
-        final MavenArtifact artifact = new MavenArtifact().setGroupId(coordinate.getGroupId())
-                .setArtifactId(coordinate.getArtifactId()).setExtension(ChannelManifest.EXTENSION)
-                .setClassifier(ChannelManifest.CLASSIFIER).setVersionRange("[0,)");
+    private static String latest(final MavenVersionsResolver maven, final MavenCoordinate coordinate) {
         try {
-            return maven.getLatestFinalVersion(artifact);
+            final Set<String> finals = new HashSet<>();
+            for (String version : maven.getAllVersions(coordinate.getGroupId(), coordinate.getArtifactId(),
+                    ChannelManifest.EXTENSION, ChannelManifest.CLASSIFIER)) {
+                if (!NOT_FINAL.matcher(version).find()) {
+                    finals.add(version);
+                }
+            }
+            return VersionMatcher.getLatestVersion(finals).orElseThrow(
+                    () -> new IllegalArgumentException("no final version"));
         } catch (Exception e) {
             throw new IllegalArgumentException("Cannot find the latest version of the manifest "
                     + coordinate.getGroupId() + ":" + coordinate.getArtifactId() + ": " + e.getMessage(), e);
         }
     }
 
-    private static ChannelManifest load(final MavenRepoManager maven, final MavenCoordinate coordinate) {
-        final MavenArtifact artifact = new MavenArtifact().setGroupId(coordinate.getGroupId())
-                .setArtifactId(coordinate.getArtifactId()).setVersion(coordinate.getVersion())
-                .setExtension(ChannelManifest.EXTENSION).setClassifier(ChannelManifest.CLASSIFIER);
+    private static ChannelManifest load(final MavenVersionsResolver maven, final MavenCoordinate coordinate) {
         try {
-            maven.resolve(artifact);
-            final Path file = artifact.getPath();
-            return ChannelManifestMapper.fromString(Files.readString(file));
+            final File file = maven.resolveArtifact(coordinate.getGroupId(), coordinate.getArtifactId(),
+                    ChannelManifest.EXTENSION, ChannelManifest.CLASSIFIER, coordinate.getVersion());
+            return ChannelManifestMapper.fromString(Files.readString(file.toPath()));
         } catch (Exception e) {
             throw new IllegalArgumentException("Cannot resolve the manifest " + coordinate + ": " + e.getMessage(), e);
         }

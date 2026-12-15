@@ -47,11 +47,11 @@ thin front ends over `CveScanner.create(ScanOptions).scan(input, output)`.
 ### Module `manifest` (`org.wildfly.cve.scanner.manifest`)
 
 Scans the streams of WildFly channel manifests instead of an SBOM. It is a module of its own because it depends on
-Maven resolution (`wildfly-glow-maven-resolver`, `channel-core`), which `core` must not.
+Maven resolution (`channel-core`, `maven-resolver`, `maven-resolver-supplier`), which `core` must not.
 
 | Class | Responsibility |
 |---|---|
-| `ManifestResolver` | Parses `groupId:artifactId[:version]`, a missing version being resolved to the latest final one (`getLatestFinalVersion` over `[0,)`: no Alpha, Beta, CR or SNAPSHOT), resolves the manifest artifact (classifier `manifest`, extension `yaml`) with the WildFly Glow Maven resolver (user Maven settings, else Central, Red Hat GA, JBoss and Spring repositories; local repository as cache), then the manifests it `requires`, each loaded once. |
+| `ManifestResolver` | Parses `groupId:artifactId[:version]`, a missing version being resolved to the latest final one (all the versions of the manifest artifact, without the Alpha, Beta, Milestone, CR, RC and SNAPSHOT ones, the newest being kept), resolves the manifest artifact (classifier `manifest`, extension `yaml`) with the WildFly Channel Maven resolver (Maven Central only; `~/.m2/repository` as cache), then the manifests it `requires`, each loaded once. |
 | `ManifestSbom` | Turns the streams into an in-memory `ScannedSbom`: one `pkg:maven` component per stream with a fixed version. A stream with a version pattern is skipped, a stream already provided by another manifest is not repeated. |
 | `ManifestScanner` | Resolves, builds the SBOM and calls `CveScanner.scan(ScannedSbom)`. |
 

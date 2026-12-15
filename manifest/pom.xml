@@ -22,19 +22,16 @@
             <artifactId>wildfly-antenna-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.wildfly.glow</groupId>
-            <artifactId>wildfly-glow-maven-resolver</artifactId>
-            <exclusions>
-                <!-- SLF4J 1.x binding, ignored with a warning by SLF4J 2. The application provides the SLF4J binding -->
-                <exclusion>
-                    <groupId>org.jboss.slf4j</groupId>
-                    <artifactId>slf4j-jboss-logging</artifactId>
-                </exclusion>
-            </exclusions>
+            <groupId>org.wildfly.channel</groupId>
+            <artifactId>channel-core</artifactId>
         </dependency>
         <dependency>
             <groupId>org.wildfly.channel</groupId>
-            <artifactId>channel-core</artifactId>
+            <artifactId>maven-resolver</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.maven.resolver</groupId>
+            <artifactId>maven-resolver-supplier</artifactId>
         </dependency>
 
         <dependency>

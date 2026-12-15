@@ -74,6 +74,20 @@
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer" />
                             </transformers>
                             <filters>
+                                <!-- Resources of CycloneDX only used to validate a BOM or to resolve license names: the scanner does neither -->
+                                <filter>
+                                    <artifact>org.cyclonedx:cyclonedx-core-java</artifact>
+                                    <excludes>
+                                        <exclude>licenses/**</exclude>
+                                        <exclude>license-mapping.json</exclude>
+                                        <exclude>bom-*.xsd</exclude>
+                                        <exclude>bom-*.proto</exclude>
+                                        <exclude>bom-*.schema.json</exclude>
+                                        <exclude>spdx.*</exclude>
+                                        <exclude>jsf-*.schema.json</exclude>
+                                        <exclude>cryptography-defs.schema.json</exclude>
+                                    </excludes>
+                                </filter>
                                 <filter>
                                     <artifact>*:*</artifact>
                                     <excludes>
