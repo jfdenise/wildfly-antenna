@@ -99,6 +99,7 @@ public final class Main implements Callable<Integer> {
             }
             System.err.println("Scanned " + result.totalComponents() + " streams: " + result.vulnerabilities().size()
                     + " vulnerabilities affecting " + result.affectedComponents().size() + " streams");
+            System.err.println("Jakarta EE platform: " + result.platform().summary());
             FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
             return 0;
         }
@@ -118,6 +119,7 @@ public final class Main implements Callable<Integer> {
         }
         System.err.println("Scanned " + result.totalComponents() + " components: " + result.vulnerabilities().size()
                 + " vulnerabilities affecting " + result.affectedComponents().size() + " components");
+        System.err.println("Jakarta EE platform: " + result.platform().summary());
         System.err.println("Enriched SBOM written to " + target);
         FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
         return 0;
@@ -163,6 +165,8 @@ public final class Main implements Callable<Integer> {
                 System.err.println("Error: " + e.getMessage());
                 return 1;
             }
+            System.err.println("Jakarta EE platform: baseline " + diffResult.baseline().platform().summary()
+                    + ", target " + diffResult.target().platform().summary());
             System.err.println("Vulnerability diff: " + diffResult.fixed().size() + " fixed, "
                     + diffResult.introduced().size() + " introduced, " + diffResult.unresolved().size()
                     + " unresolved");

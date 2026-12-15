@@ -182,6 +182,18 @@ The default file is written next to the input, named after it:
 
 The file is CycloneDX JSON. Its content is described in the [specification](specification.md#5-output).
 
+### Jakarta EE platform
+
+Besides the table, the scan prints on the error output the Jakarta EE platform it scanned, for an SBOM, an
+installation, a bootable JAR, `--manifest` and, for both sides, `diff`:
+
+```
+Jakarta EE platform: Jakarta EE 11 (9 of 9 specification APIs found)
+```
+
+It is detected from the versions of the Jakarta specification APIs, and is `unknown` or `ambiguous` when they do not
+tell. See [Jakarta EE platform detection](jakartaee-platform.md).
+
 ### Findings table
 
 ```

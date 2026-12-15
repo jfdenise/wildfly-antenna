@@ -65,6 +65,10 @@ To compare two channel manifests, run the `diff` subcommand with `--baseline` an
 wildfly-antenna diff --baseline org.wildfly.channels:wildfly:39.0.0.Final --target org.wildfly.channels:wildfly:42.0.1.Final
 ```
 
+The command also prints the Jakarta EE platform of each side, for example `baseline Jakarta EE 10 (...), target
+Jakarta EE 11 (...)`, so a diff between the manifests of two platforms states what it compares. See
+[Jakarta EE platform detection](jakartaee-platform.md).
+
 ---
 
 ## 5. Understanding Diff Statuses

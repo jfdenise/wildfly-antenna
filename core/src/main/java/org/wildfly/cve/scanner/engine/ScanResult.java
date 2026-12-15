@@ -13,6 +13,8 @@ import java.util.TreeSet;
 
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.VulnerabilityRecord;
+import org.wildfly.cve.scanner.platform.PlatformDetection;
+import org.wildfly.cve.scanner.platform.PlatformRules;
 
 /**
  * The outcome of a scan.
@@ -45,6 +47,13 @@ public record ScanResult(int totalComponents, int downstreamComponents, List<Vul
     public ScanResult(final int totalComponents, final int downstreamComponents,
             final List<VulnerabilityRecord> vulnerabilities, final List<SbomComponent> affectedComponents) {
         this(totalComponents, downstreamComponents, vulnerabilities, affectedComponents, null, List.of());
+    }
+
+    /**
+     * @return the Jakarta EE platform the scanned components belong to, detected with the bundled rules
+     */
+    public PlatformDetection platform() {
+        return PlatformDetection.detect(allComponents, PlatformRules.bundled());
     }
 
     /**

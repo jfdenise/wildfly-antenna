@@ -38,6 +38,7 @@ thin front ends over `CveScanner.create(ScanOptions).scan(input, output)`.
 | `suppression` | The WildFly triage rules: loading, expiry, matching. |
 | `exploit` | CISA KEV and FIRST EPSS enrichment. |
 | `jvm` | The JVM (`--jvm`): vendor and version parsing, the Temurin VDR client and the scan of a community JVM, and the scan of a Red Hat build of OpenJDK from its VEX documents, see [jvm.md](jvm.md). |
+| `platform` | The Jakarta EE platform of the scanned components: the rules read from `jakartaee-platforms.properties` (`PlatformRules`, `VersionRange`) and the detection (`PlatformDetection`), see [jakartaee-platform.md](jakartaee-platform.md). |
 | `engine` | The orchestration: `CveScanner`, `ScanOptions`, `VulnerabilityCorrelator`, `ParallelLookups`. |
 | `cyclonedx` | Writes the result into the CycloneDX document (`SbomEnricher`, `VulnerabilityMapper`). |
 | `report` | The findings table printed by the CLI. |

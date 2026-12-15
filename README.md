@@ -8,6 +8,9 @@ that matter for it:
 - **Scans a provisioned server**, from the CycloneDX SBOM that WildFly generates during provisioning.
 - **Scans the JVM the server runs on** (any build of OpenJDK, and the Red Hat build of OpenJDK), by default the JVM that runs
   the scanner, or the one given with `--jvm`. See [JVM vulnerabilities](docs/jvm.md).
+- **Supports the specifics of the Jakarta EE specifications**: it detects the Jakarta EE platform of a server and
+  applies some filtering rules to the findings (no such rule is implemented yet). See
+  [Jakarta EE platform detection](docs/jakartaee-platform.md).
 - **Applies the triage decisions** of the WildFly team.
 - **Scans before the server exists**, from a WildFly channel manifest.
 - **Diffs vulnerabilities between releases**, comparing channel manifests with the `diff` subcommand (`--baseline` and `--target`). See [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
@@ -172,6 +175,7 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
 - [Specification](docs/specification.md): sources and strategy
 - [JVM vulnerabilities](docs/jvm.md)
 - [Manifest and vulnerability diffing](docs/manifest-diff.md)
+- [Jakarta EE platform detection](docs/jakartaee-platform.md)
 - [CPE mapping tool](docs/cpe-mapping-tool.md)
 - [Architecture](docs/architecture.md)
 
