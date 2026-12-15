@@ -11,7 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.stream.Collectors;
 
 import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.engine.CveScanner;
@@ -24,6 +26,9 @@ import org.wildfly.cve.scanner.report.FindingsTable;
 import org.wildfly.cve.scanner.manifest.ManifestResolver;
 import org.wildfly.cve.scanner.manifest.ManifestScanner;
 import org.wildfly.cve.scanner.sbom.SbomLocator;
+import org.wildfly.cve.scanner.model.SbomComponent;
+import org.wildfly.cve.scanner.sbom.SbomReader;
+import org.wildfly.cve.scanner.sbom.ScannedSbom;
 import org.wildfly.cve.scanner.suppression.SuppressionsSource;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -130,21 +135,25 @@ public final class Main implements Callable<Integer> {
     }
 
     /**
-     * Subcommand that computes vulnerability differences between baseline and target channel manifests.
+     * Subcommand that computes vulnerability differences between a baseline and a target, each being channel
+     * manifests, an SBOM, an installation or a bootable JAR.
      */
     @Command(name = "diff", mixinStandardHelpOptions = true,
-            description = "Scans two WildFly channel manifests (baseline and target) and diffs their vulnerabilities, "
-                    + "reporting what is fixed, introduced, and unresolved.")
+            description = "Scans a baseline and a target, each being WildFly channel manifests, an SBOM, an installation "
+                    + "or a bootable JAR, and diffs their vulnerabilities, reporting what is fixed, introduced, and "
+                    + "unresolved.")
     public static final class DiffCommand implements Callable<Integer> {
 
-        @Option(names = "--baseline", required = true, split = ",", paramLabel = "GAV",
-                description = "The baseline WildFly channel manifest GAV(s), e.g. org.wildfly.channels:wildfly:39.0.0.Final. "
-                        + "Can be repeated or comma separated.")
+        @Option(names = "--baseline", required = true, split = ",", paramLabel = "GAV|SBOM|DIR|JAR",
+                description = "The baseline: either WildFly channel manifest GAV(s), e.g. "
+                        + "org.wildfly.channels:wildfly:39.0.0.Final, can be repeated or comma separated, or one CycloneDX "
+                        + "SBOM, installation directory or bootable JAR, as when scanning.")
         private List<String> baseline;
 
-        @Option(names = "--target", required = true, split = ",", paramLabel = "GAV",
-                description = "The target WildFly channel manifest GAV(s), e.g. org.wildfly.channels:wildfly:42.0.1.Final. "
-                        + "Can be repeated or comma separated.")
+        @Option(names = "--target", required = true, split = ",", paramLabel = "GAV|SBOM|DIR|JAR",
+                description = "The target: either WildFly channel manifest GAV(s), e.g. "
+                        + "org.wildfly.channels:wildfly:42.0.1.Final, can be repeated or comma separated, or one CycloneDX "
+                        + "SBOM, installation directory or bootable JAR, as when scanning.")
         private List<String> target;
 
         @Mixin
@@ -160,11 +169,16 @@ public final class Main implements Callable<Integer> {
                 System.err.println("Error: " + e.getMessage());
                 return 1;
             }
-            final ManifestScanner manifestScanner = new ManifestScanner(CveScanner.create(options),
-                    ManifestResolver.maven(), options.log());
+            final CveScanner scanner = CveScanner.create(options);
             final VulnerabilityDiff diffResult;
             try {
-                diffResult = manifestScanner.diff(baseline, target);
+                final Side baselineSide = Side.of("baseline", baseline);
+                final Side targetSide = Side.of("target", target);
+                // Against an SBOM, the manifests are reduced to the artifacts it contains
+                final ScanResult baselineResult = baselineSide.scan(scanner, options, targetSide.artifacts());
+                final ScanResult targetResult = targetSide.scan(scanner, options, baselineSide.artifacts());
+                diffResult = VulnerabilityDiff.between(baselineResult, targetResult, baselineSide.manifests() != null,
+                        targetSide.manifests() != null);
             } catch (IllegalArgumentException e) {
                 System.err.println("Error: " + e.getMessage());
                 return 1;
@@ -179,6 +193,49 @@ public final class Main implements Callable<Integer> {
                     + " unresolved");
             DiffTable.lines(diffResult, scanOptions.width, color()).forEach(System.out::println);
             return 0;
+        }
+
+        /**
+         * One side of the diff: either an SBOM, an installation or a bootable JAR, read from the file or directory the
+         * value names, or channel manifests, given by their coordinates.
+         */
+        private record Side(String name, List<String> manifests, ScannedSbom sbom) {
+
+            static Side of(final String name, final List<String> values) {
+                final List<String> paths = values.stream().filter(v -> Files.exists(Path.of(v))).toList();
+                if (paths.isEmpty()) {
+                    return new Side(name, values, null);
+                }
+                if (values.size() != 1) {
+                    throw new IllegalArgumentException("The " + name + " must be one SBOM, installation or bootable JAR, "
+                            + "or manifest coordinates, not a mix of them");
+                }
+                return new Side(name, null, SbomReader.read(Path.of(values.get(0))));
+            }
+
+            /**
+             * @return the {@code groupId:artifactId} of the components of the SBOM, the ones shaded into another
+             *         component included, {@code null} for manifests, which contain no more than what they list
+             */
+            Set<String> artifacts() {
+                if (sbom == null) {
+                    return null;
+                }
+                return sbom.components().stream().map(SbomComponent::displayName).collect(Collectors.toSet());
+            }
+
+            /**
+             * @param other the artifacts the other side contains, {@code null} if it is manifests too, in which case
+             *        all the streams are scanned
+             */
+            ScanResult scan(final CveScanner scanner, final ScanOptions options, final Set<String> other) {
+                if (sbom != null) {
+                    options.log().progress("Scanning " + name + " SBOM");
+                    return scanner.scan(sbom);
+                }
+                options.log().progress("Scanning " + name + " manifests: " + String.join(", ", manifests));
+                return new ManifestScanner(scanner, ManifestResolver.maven(), options.log()).scan(manifests, other);
+            }
         }
     }
 

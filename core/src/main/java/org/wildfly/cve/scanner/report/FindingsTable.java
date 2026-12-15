@@ -264,8 +264,10 @@ public final class FindingsTable {
                 }
             }
         }
-        // The component first, then the top level copy before the ones nested in another component
+        // The component first, its most severe vulnerabilities first, then the top level copy before the ones nested in
+        // another component
         rows.sort(Comparator.<String[], String> comparing(r -> r[0]).thenComparing(r -> r[1])
+                .thenComparing(r -> Severity.fromLabel(r[SEVERITY]))
                 .thenComparing(r -> r[CVE]).thenComparing(r -> r[SHADED].equals(NONE) ? "" : r[SHADED]));
         return rows;
     }

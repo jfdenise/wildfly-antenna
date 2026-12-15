@@ -49,10 +49,10 @@ class FindingsTableTest {
         final List<String> lines = FindingsTable.lines(result);
 
         assertThat(lines.get(0)).startsWith("COMPONENT").contains("VERSION", "CVE", "SEVERITY", "ANALYSIS");
-        // sorted by component, then by CVE
-        assertThat(lines.get(2)).startsWith("io.undertow:undertow-core").contains("2.4.4.Final", "CVE-2026-17495");
-        assertThat(lines.get(3)).startsWith("io.undertow:undertow-core").contains("CVE-2026-3260", "critical",
+        // sorted by component, then by severity: the critical one before the one without severity
+        assertThat(lines.get(2)).startsWith("io.undertow:undertow-core").contains("CVE-2026-3260", "critical",
                 "2.4.5.Final", "in_triage");
+        assertThat(lines.get(3)).startsWith("io.undertow:undertow-core").contains("2.4.4.Final", "CVE-2026-17495");
         assertThat(lines.get(0)).contains("FIXED IN");
         assertThat(lines.get(4)).startsWith("moment").contains("2.30.1", "CVE-2026-17495");
         assertThat(lines).containsSubsequence(
@@ -213,5 +213,30 @@ class FindingsTableTest {
         final ScanResult result = new ScanResult(3, 0, List.of(), List.of());
 
         assertThat(FindingsTable.lines(result)).containsExactly("No vulnerability found in 3 components.");
+    }
+
+    @Test
+    void ordersTheVulnerabilitiesOfAComponentBySeverity() {
+        final SbomComponent jackson = component("j", "com.fasterxml.jackson.core", "jackson-databind", "2.15.2");
+        final List<VulnerabilityRecord> vulnerabilities = List.of(
+                rated("CVE-2024-0001", Severity.LOW), rated("CVE-2024-0002", null),
+                rated("CVE-2024-0003", Severity.CRITICAL), rated("CVE-2024-0004", Severity.MEDIUM),
+                rated("CVE-2024-0005", Severity.HIGH));
+        final ScanResult result = new ScanResult(1, 0, vulnerabilities, List.of(jackson));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        assertThat(lines.subList(2, 7)).extracting(l -> l.split("\\s+")[2])
+                .containsExactly("CVE-2024-0003", "CVE-2024-0005", "CVE-2024-0004", "CVE-2024-0001", "CVE-2024-0002");
+    }
+
+    private static VulnerabilityRecord rated(final String id, final Severity severity) {
+        final VulnerabilityRecord vulnerability = new VulnerabilityRecord(id, SourceRef.osv(id))
+                .addAffected(new AffectedComponent("j", "2.15.2"));
+        if (severity != null) {
+            vulnerability.addRating(new SeverityRating(new SourceRef(SourceRef.NVD, ""), 5.0, severity,
+                    ScoringMethod.CVSS_V3, null));
+        }
+        return vulnerability;
     }
 }

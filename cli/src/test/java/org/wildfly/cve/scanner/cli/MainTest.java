@@ -54,7 +54,7 @@ class MainTest {
             System.setErr(new PrintStream(err));
             final int exitCode = new CommandLine(new Main()).execute("diff");
             assertThat(exitCode).isNotZero();
-            assertThat(err.toString(StandardCharsets.UTF_8)).contains("Missing required options: '--baseline=GAV', '--target=GAV'");
+            assertThat(err.toString(StandardCharsets.UTF_8)).contains("Missing required options: '--baseline=GAV|SBOM|DIR|JAR', '--target=GAV|SBOM|DIR|JAR'");
         } finally {
             System.setErr(originalErr);
         }
@@ -69,7 +69,7 @@ class MainTest {
             final int exitCode = new CommandLine(new Main()).execute("diff", "--baseline",
                     "org.wildfly.channels:wildfly:39.0.0.Final");
             assertThat(exitCode).isNotZero();
-            assertThat(err.toString(StandardCharsets.UTF_8)).contains("Missing required option: '--target=GAV'");
+            assertThat(err.toString(StandardCharsets.UTF_8)).contains("Missing required option: '--target=GAV|SBOM|DIR|JAR'");
         } finally {
             System.setErr(originalErr);
         }
@@ -84,10 +84,47 @@ class MainTest {
             final int exitCode = new CommandLine(new Main()).execute("diff", "--help");
             assertThat(exitCode).isZero();
             final String help = out.toString(StandardCharsets.UTF_8);
-            assertThat(help).contains("--baseline=GAV");
-            assertThat(help).contains("--target=GAV");
+            assertThat(help).contains("--baseline=GAV|SBOM|DIR|JAR");
+            assertThat(help).contains("--target=GAV|SBOM|DIR|JAR");
         } finally {
             System.setOut(originalOut);
+        }
+    }
+
+    @Test
+    void diffRejectsAnSbomMixedWithManifests() throws IOException {
+        final Path sbom = Files.writeString(dir.resolve("sbom.cdx.json"), "{}");
+        final String err = diffError("--baseline", sbom + ",org.wildfly.channels:wildfly:42.0.1.Final", "--target",
+                "org.wildfly.channels:wildfly:42.0.1.Final");
+        assertThat(err).contains("The baseline must be one SBOM, installation or bootable JAR, or manifest coordinates");
+    }
+
+    @Test
+    void diffRejectsAMissingFileThatIsNotManifestCoordinates() {
+        final String err = diffError("--baseline", dir.resolve("missing.cdx.json").toString(), "--target",
+                dir.resolve("other.cdx.json").toString());
+        assertThat(err).contains("Invalid manifest");
+    }
+
+    @Test
+    void diffRejectsAnInstallationWithoutSbom() throws IOException {
+        final Path installation = Files.createDirectory(dir.resolve("server"));
+        final String err = diffError("--baseline", installation.toString(), "--target", installation.toString());
+        assertThat(err).contains("No sbom.cdx.json or sbom.cdx.json.gz found in " + installation);
+    }
+
+    private static String diffError(final String... options) {
+        final ByteArrayOutputStream err = new ByteArrayOutputStream();
+        final PrintStream originalErr = System.err;
+        try {
+            System.setErr(new PrintStream(err));
+            final String[] args = new String[options.length + 1];
+            args[0] = "diff";
+            System.arraycopy(options, 0, args, 1, options.length);
+            assertThat(new CommandLine(new Main()).execute(args)).isEqualTo(1);
+            return err.toString(StandardCharsets.UTF_8);
+        } finally {
+            System.setErr(originalErr);
         }
     }
 }

@@ -27,7 +27,7 @@ alias wildfly-antenna='java -jar cli/target/wildfly-antenna.jar'
 ```
 wildfly-antenna [OPTIONS] <SBOM | DIR | JAR>
 wildfly-antenna [OPTIONS] --manifest <GA[V]>[,<GA[V]>...]
-wildfly-antenna diff --baseline <GA[V]> --target <GA[V]> [OPTIONS]
+wildfly-antenna diff --baseline <GA[V]|SBOM|DIR|JAR> --target <GA[V]|SBOM|DIR|JAR> [OPTIONS]
 ```
 
 The input is one of:
@@ -94,6 +94,19 @@ Diff vulnerabilities between two versions of a channel manifest, reporting what 
 ```bash
 wildfly-antenna diff --baseline org.wildfly.channels:wildfly:39.0.0.Final --target org.wildfly.channels:wildfly:42.0.1.Final
 ```
+
+Each side of the diff is either channel manifests, or one SBOM, installation or bootable JAR, and the two sides are independent.
+Diff an installation against a release, or two SBOMs:
+
+```bash
+wildfly-antenna diff --baseline org.wildfly.channels:wildfly:42.0.1.Final --target /opt/wildfly
+wildfly-antenna diff --baseline old/sbom.cdx.json --target new/sbom.cdx.json
+```
+
+A value naming an existing file or directory is an SBOM, an installation or a bootable JAR, else it is the coordinates of a
+manifest. When a manifest is compared with an SBOM, an installation or a bootable JAR, its streams are trimmed to the
+artifacts the SBOM contains, shaded ones included. The version of the manifest side for a component shaded in the SBOM is
+the one of the stream of its artifact, or `not in manifest` if there is none. No SBOM is written. The JVM is scanned only with `--jvm`.
 
 Scan a WildFly SBOM. The WildFly suppression rules are fetched and applied:
 
@@ -222,7 +235,7 @@ COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN
   build of OpenJDK is not scanned either (warning), `java -version` does not give the version of its package: use
   `--jvm redhat:<version of the package>`.
 
-Below the table, a summary in the style of `osv-scanner`: the packages affected (a package is counted once, whatever
+The vulnerabilities of a component are ordered from the most severe to the least severe. Below the table, a summary in the style of `osv-scanner`: the packages affected (a package is counted once, whatever
 its copies, shaded or not), the vulnerabilities by severity, and how many vulnerabilities have a fixed
 version. The severity of a vulnerability is its highest rating.
 

@@ -113,6 +113,21 @@ class ManifestTest {
     }
 
     @Test
+    void streamsAreReducedToTheGivenArtifacts() {
+        final ChannelManifest manifest = new ChannelManifest(null, "wildfly", null,
+                List.of(new Stream("io.undertow", "undertow-core", "2.3.26.Final"),
+                        new Stream("com.example", "lib", "1.0"),
+                        new Stream("com.example", "other", "2.0")));
+
+        final ScannedSbom sbom = ManifestSbom.of(List.of(manifest),
+                java.util.Set.of("io.undertow:undertow-core", "com.example:other", "com.example:not-in-manifest"),
+                ScanLog.NONE);
+
+        assertThat(sbom.components()).extracting(SbomComponent::displayName)
+                .containsExactlyInAnyOrder("io.undertow:undertow-core", "com.example:other");
+    }
+
+    @Test
     void manifestScannerComputesDiffBetweenTwoManifests() {
         final MavenCoordinate v42_0_0 = new MavenCoordinate("org.wildfly.channels", "wildfly", "42.0.0.Final");
         final MavenCoordinate v42_0_1 = new MavenCoordinate("org.wildfly.channels", "wildfly", "42.0.1.Final");

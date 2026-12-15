@@ -15,9 +15,9 @@ that matter for it:
   See [Jakarta EE platform detection](docs/jakartaee-platform.md).
 - **Applies the triage decisions** of the WildFly team.
 - **Scans before the server exists**, from a WildFly channel manifest.
-- **Diffs vulnerabilities between releases**, comparing channel manifests with the `diff` subcommand (`--baseline` and `--target`). See [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
+- **Diffs vulnerabilities between releases**, comparing channel manifests, SBOMs, installations or bootable JARs, in any combination, with the `diff` subcommand (`--baseline` and `--target`). See [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
 - **Reports what is needed to act**: severity, fixing version and, optionally, exploit data.
-- **Enriches the SBOM** of the server with the vulnerabilities found.
+- **Produces an SBOM** of the server that lists the vulnerabilities found. The SBOM of the server is not modified.
 
 > **Note:** `wildfly-antenna` is going to be integrated in the WildFly Maven Plugin, so that a server can be scanned
 > when it is provisioned. This repository provides the scanner, and a command line to use it today.
@@ -81,7 +81,8 @@ server contains: whether an artifact is provisioned, or shaded in another one, i
 
 **Diffing releases and manifests.** Compare the vulnerabilities of two channel manifests using the `diff` command:
 `wildfly-antenna diff --baseline org.wildfly.channels:wildfly:39.0.0.Final --target org.wildfly.channels:wildfly:42.0.1.Final`.
-The diff evaluates both manifests against live advisory feeds to report what was **fixed**, **introduced**, and
+Each side can also be an SBOM, an installation or a bootable JAR, e.g. `--baseline org.wildfly.channels:wildfly:42.0.1.Final --target /opt/wildfly`.
+The diff evaluates both sides against live advisory feeds to report what was **fixed**, **introduced**, and
 **unresolved** between releases. See [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
 
 **Where the findings come from.** Components are matched through OSV.dev, on the exact package and version. A channel
@@ -183,9 +184,6 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
 
 ## TODO tasks
 
-- **Diffing between provisioned server SBOMs.** Channel manifest diffing is supported via `wildfly-antenna diff --baseline <GAV> --target <GAV>`.
-  Extend the `diff` subcommand to accept two CycloneDX SBOM files or server installation directories. See
-  [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
 - **For each WildFly release, update the CPE mapping** (`core/src/main/resources/cpe-mappings.yaml`) with the latest
   released WildFly SBOM: run the [CPE mapping tool](docs/cpe-mapping-tool.md) with `--update`, then check each artifact it
   lists, and move it to `mappings` only if it has a CPE in the NVD dictionary and its version is the one of the project
@@ -225,6 +223,3 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
   Narayana artifacts tried. This is the state of the data today, not a permanent fact: re-check when NVD enriches the
   CVE or adds a product. Until then these artifacts are reported as clean, which means unknown, not safe. Another source
   is needed, for instance the Red Hat advisories (CSAF VEX), which the scanner only uses for Red Hat builds.
-- **Store the suppression list in the scanner.** The WildFly suppression rules are fetched from
-  `wildfly-security/wildfly-sca-scanner` at every scan. At some point the list will be maintained per WildFly version:
-  the rules can then be bundled with the scanner, one set per version, instead of being fetched.

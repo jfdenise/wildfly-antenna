@@ -35,6 +35,19 @@ public final class ManifestSbom {
      * @return the SBOM
      */
     public static ScannedSbom of(final Collection<ChannelManifest> manifests, final ScanLog log) {
+        return of(manifests, null, log);
+    }
+
+    /**
+     * Same as {@link #of(Collection, ScanLog)}, keeping only the streams of the given artifacts.
+     *
+     * @param manifests the manifests
+     * @param artifacts the {@code groupId:artifactId} of the streams to keep, {@code null} to keep them all
+     * @param log receives the streams skipped
+     * @return the SBOM
+     */
+    public static ScannedSbom of(final Collection<ChannelManifest> manifests, final Set<String> artifacts,
+            final ScanLog log) {
         final Bom bom = new Bom();
         final Set<String> purls = new LinkedHashSet<>();
         for (ChannelManifest manifest : manifests) {
@@ -42,6 +55,9 @@ public final class ManifestSbom {
                 if (stream.getVersion() == null || stream.getVersion().isEmpty()) {
                     log.info("Skipping " + stream.getGroupId() + ":" + stream.getArtifactId()
                             + ", its version is selected by a pattern");
+                    continue;
+                }
+                if (artifacts != null && !artifacts.contains(stream.getGroupId() + ":" + stream.getArtifactId())) {
                     continue;
                 }
                 final String purl = "pkg:maven/" + stream.getGroupId() + "/" + stream.getArtifactId() + "@"

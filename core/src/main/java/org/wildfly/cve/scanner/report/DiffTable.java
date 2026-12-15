@@ -55,7 +55,7 @@ public final class DiffTable {
     /** The default width of the table. */
     public static final int DEFAULT_WIDTH = 120;
 
-    private static final int[] MIN_WIDTHS = { -1, 24, 12, 12, 14, -1, -1, -1, -1, 12, -1 };
+    private static final int[] MIN_WIDTHS = { -1, 24, 15, 15, 14, -1, -1, -1, -1, 12, -1 };
 
     private DiffTable() {
     }
@@ -126,6 +126,9 @@ public final class DiffTable {
         displayed.forEach(row -> lines.add(format(fit(row, widths, shown), widths, color ? styles(shown, row) : null)));
         lines.add("");
         lines.addAll(summary(diff, color));
+        if (all.stream().anyMatch(DiffEntry::notInManifest)) {
+            lines.add("'" + DiffEntry.NOT_IN_MANIFEST + "': the manifests have no stream for this artifact.");
+        }
         final List<String> notApplicable = all.stream().map(DiffEntry::vulnerability)
                 .filter(v -> v.notApplicable() != null).map(VulnerabilityRecord::id).distinct().sorted().toList();
         if (!notApplicable.isEmpty()) {

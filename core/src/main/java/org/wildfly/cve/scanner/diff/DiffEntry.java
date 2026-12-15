@@ -21,6 +21,12 @@ import org.wildfly.cve.scanner.model.VulnerabilityRecord;
 public record DiffEntry(DiffStatus status, String component, String baselineVersion, String targetVersion,
         String shadedIn, VulnerabilityRecord vulnerability, String fixedVersion) {
 
+    /**
+     * The version shown for the side of a diff made of channel manifests when they have no stream for the artifact of
+     * the finding.
+     */
+    public static final String NOT_IN_MANIFEST = "not in manifest";
+
     public DiffEntry {
         baselineVersion = (baselineVersion == null || baselineVersion.isEmpty()) ? "-" : baselineVersion;
         targetVersion = (targetVersion == null || targetVersion.isEmpty()) ? "-" : targetVersion;
@@ -32,5 +38,12 @@ public record DiffEntry(DiffStatus status, String component, String baselineVers
      */
     public boolean shaded() {
         return !"-".equals(shadedIn);
+    }
+
+    /**
+     * @return {@code true} if a manifest side has no stream for the artifact of the entry
+     */
+    public boolean notInManifest() {
+        return NOT_IN_MANIFEST.equals(baselineVersion) || NOT_IN_MANIFEST.equals(targetVersion);
     }
 }

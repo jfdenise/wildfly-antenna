@@ -91,4 +91,19 @@ class DiffTableTest {
 
         assertThat(lines).containsExactly("No vulnerability difference found.");
     }
+
+    @Test
+    void explainsComponentsWithoutStreamInTheManifest() {
+        final SbomComponent shaded = new SbomComponent("s1", "org.apache.commons", "commons-lang3", "3.12.0", "", "",
+                Ecosystem.MAVEN, "", "org.example:uber");
+        final VulnerabilityRecord cve = vuln("CVE-2024-0001", "s1", "3.12.0", "3.18.0", Severity.HIGH);
+        final ScanResult sbom = new ScanResult(1, 0, List.of(cve), List.of(shaded), null, List.of(shaded));
+        final ScanResult manifest = new ScanResult(0, 0, List.of(), List.of(), null, List.of());
+
+        final List<String> lines = DiffTable.lines(VulnerabilityDiff.between(manifest, sbom, true, false));
+
+        assertThat(lines.get(2)).startsWith("introduced").contains("not in manifest", "3.12.0", "org.example:uber");
+        assertThat(lines).anyMatch(l -> l.contains("the manifests have no stream for this artifact"));
+        assertThat(DiffTable.lines(VulnerabilityDiff.between(manifest, sbom))).noneMatch(l -> l.contains("not in manifest"));
+    }
 }
