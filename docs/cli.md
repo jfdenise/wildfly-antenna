@@ -27,6 +27,7 @@ alias wildfly-antenna='java -jar cli/target/wildfly-antenna.jar'
 ```
 wildfly-antenna [OPTIONS] <SBOM | DIR | JAR>
 wildfly-antenna [OPTIONS] --manifest <GA[V]>[,<GA[V]>...]
+wildfly-antenna diff --baseline <GA[V]> --target <GA[V]> [OPTIONS]
 ```
 
 The input is one of:
@@ -87,6 +88,12 @@ Scan the latest final version of the manifest, and of the manifests it requires 
 
 ```bash
 wildfly-antenna --manifest org.wildfly.channels:wildfly
+```
+
+Diff vulnerabilities between two versions of a channel manifest, reporting what is fixed, introduced, and unresolved:
+
+```bash
+wildfly-antenna diff --baseline org.wildfly.channels:wildfly:39.0.0.Final --target org.wildfly.channels:wildfly:42.0.1.Final
 ```
 
 Scan a WildFly SBOM. The WildFly suppression rules are fetched and applied:

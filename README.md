@@ -10,6 +10,7 @@ that matter for it:
   the scanner, or the one given with `--jvm`. See [JVM vulnerabilities](docs/jvm.md).
 - **Applies the triage decisions** of the WildFly team.
 - **Scans before the server exists**, from a WildFly channel manifest.
+- **Diffs vulnerabilities between releases**, comparing channel manifests with the `diff` subcommand (`--baseline` and `--target`). See [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
 - **Reports what is needed to act**: severity, fixing version and, optionally, exploit data.
 - **Enriches the SBOM** of the server with the vulnerabilities found.
 
@@ -72,6 +73,11 @@ there is no server.
 
 A manifest tells which versions are vulnerable, so you can act before building a server. It cannot tell what a given
 server contains: whether an artifact is provisioned, or shaded in another one, is known only of an actual server.
+
+**Diffing releases and manifests.** Compare the vulnerabilities of two channel manifests using the `diff` command:
+`wildfly-antenna diff --baseline org.wildfly.channels:wildfly:39.0.0.Final --target org.wildfly.channels:wildfly:42.0.1.Final`.
+The diff evaluates both manifests against live advisory feeds to report what was **fixed**, **introduced**, and
+**unresolved** between releases. See [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
 
 **Where the findings come from.** Components are matched through OSV.dev, on the exact package and version. A channel
 manifest is scanned the same way.
@@ -165,45 +171,17 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
 - [Command line](docs/cli.md)
 - [Specification](docs/specification.md): sources and strategy
 - [JVM vulnerabilities](docs/jvm.md)
+- [Manifest and vulnerability diffing](docs/manifest-diff.md)
+- [CPE mapping tool](docs/cpe-mapping-tool.md)
 - [Architecture](docs/architecture.md)
-
-## CPE mapping tool
-
-`tools/cpe-mapping` builds `wildfly-antenna-cpe-mapping.jar`, a shaded jar that checks the CPE mapping against an
-SBOM and the NVD CPE dictionary:
-
-```
-java -jar tools/cpe-mapping/target/wildfly-antenna-cpe-mapping.jar SBOM.cdx.json \
-    --mapping core/src/main/resources/cpe-mappings.yaml [--update] [--all] [--no-search]
-```
-
-The mapping file has three sections, each sorted by `groupId`, then `artifactId`, and an artifact is in one only:
-`mappings` (what the scanner uses), `notMapped` (artifacts looked at and not mapped, with the reason) and `toCheck`
-(artifacts nobody has decided about yet, with candidate products). The scanner ignores the last two.
-
-- It looks up, for each `vendor:product` of the artifacts found in the SBOM (every one with `--all`), whether NVD still
-  has a CPE for it. Export `NVD_API_KEY` to ask every 0.7 s instead of every 6.5 s (it must be exported: `source` of a
-  file without `export` is not enough).
-- A product NVD has deprecated in favour of another one is reported, and replaced in the file with `--update`. The
-  comments and the order of the file are kept, a target software (`grpc:grpc:java`) is kept.
-- A product that is no longer in the dictionary, or deprecated without a replacement, is reported and never changed:
-  it needs a decision.
-- A product asked about several versions is reported, so that an artifact versioned on its own is noticed
-  (`resteasy-tracing-api`).
-- An artifact of the SBOM that is in none of the three sections is **new**. For each one, the tool searches the NVD CPE
-  dictionary for products whose name looks alike (`--no-search` only lists them). With `--update`, it adds the artifact
-  to `toCheck`, in its sorted place, with the candidates, and never to `mappings`: a name that looks alike is not proof
-  (`jakarta.json.bind-api` finds `isc:bind`, the DNS server). Most candidates are unrelated.
-- At the end, the tool prints the artifacts to check: for each one, confirm the product and that the artifact is
-  versioned like the product, then move it to `mappings` or to `notMapped` with the reason.
-- An NVD answer `429` for a search leaves the artifact out of `toCheck`, it is reported as not searched: run again.
-- The exit status is 0 if the mapping is up to date for the SBOM, 1 if something has to be replaced or looked at, 2 if
-  the tool could not run.
 
 ## TODO tasks
 
+- **Diffing between provisioned server SBOMs.** Channel manifest diffing is supported via `wildfly-antenna diff --baseline <GAV> --target <GAV>`.
+  Extend the `diff` subcommand to accept two CycloneDX SBOM files or server installation directories. See
+  [Manifest and Vulnerability Diffing](docs/manifest-diff.md).
 - **For each WildFly release, update the CPE mapping** (`core/src/main/resources/cpe-mappings.yaml`) with the latest
-  released WildFly SBOM: run the [CPE mapping tool](#cpe-mapping-tool) with `--update`, then check each artifact it
+  released WildFly SBOM: run the [CPE mapping tool](docs/cpe-mapping-tool.md) with `--update`, then check each artifact it
   lists, and move it to `mappings` only if it has a CPE in the NVD dictionary and its version is the one of the project
   of the CPE, else to `notMapped`. Every artifact is listed with its actual `groupId:artifactId`, a wildcard is
   rejected. See [The CPE mapping](docs/specification.md#23-the-cpe-mapping).
@@ -215,7 +193,7 @@ The mapping file has three sections, each sorted by `groupId`, then `artifactId`
 - **Provide a tool listing the `groupId:artifactId` of a release.** Getting the list of all the artifacts to map by hand
   does not scale. A dedicated tool should resolve the feature-packs and manifests of a WildFly release, list every
   `groupId:artifactId` with its version, and report those that no mapping entry covers.
-  The [CPE mapping tool](#cpe-mapping-tool) does it for the artifacts of one SBOM, not for the feature-packs of a
+  The [CPE mapping tool](docs/cpe-mapping-tool.md) does it for the artifacts of one SBOM, not for the feature-packs of a
   release.
 - **Look up every unmapped artifact in the NVD dictionary, not only the ones that look likely.** The keyword search of
   the CPE dictionary (`keywordSearch`) needs words separated by spaces: `commons io` finds `apache:commons_io`, while

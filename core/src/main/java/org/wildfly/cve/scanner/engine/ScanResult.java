@@ -24,14 +24,27 @@ import org.wildfly.cve.scanner.model.VulnerabilityRecord;
  * @param jvm the JVM that was scanned, which is not a component of the SBOM, {@code null} if none was
  */
 public record ScanResult(int totalComponents, int downstreamComponents, List<VulnerabilityRecord> vulnerabilities,
-        List<SbomComponent> affectedComponents, SbomComponent jvm) {
+        List<SbomComponent> affectedComponents, SbomComponent jvm, List<SbomComponent> allComponents) {
+
+    public ScanResult {
+        allComponents = allComponents == null ? List.of() : List.copyOf(allComponents);
+    }
+
+    /**
+     * A scan with a scanned JVM.
+     */
+    public ScanResult(final int totalComponents, final int downstreamComponents,
+            final List<VulnerabilityRecord> vulnerabilities, final List<SbomComponent> affectedComponents,
+            final SbomComponent jvm) {
+        this(totalComponents, downstreamComponents, vulnerabilities, affectedComponents, jvm, List.of());
+    }
 
     /**
      * A scan that did not scan a JVM.
      */
     public ScanResult(final int totalComponents, final int downstreamComponents,
             final List<VulnerabilityRecord> vulnerabilities, final List<SbomComponent> affectedComponents) {
-        this(totalComponents, downstreamComponents, vulnerabilities, affectedComponents, null);
+        this(totalComponents, downstreamComponents, vulnerabilities, affectedComponents, null, List.of());
     }
 
     /**

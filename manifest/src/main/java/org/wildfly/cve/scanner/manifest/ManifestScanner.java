@@ -11,6 +11,7 @@ import java.util.Map;
 import org.wildfly.channel.ChannelManifest;
 import org.wildfly.channel.MavenCoordinate;
 import org.wildfly.cve.scanner.ScanLog;
+import org.wildfly.cve.scanner.diff.VulnerabilityDiff;
 import org.wildfly.cve.scanner.engine.CveScanner;
 import org.wildfly.cve.scanner.engine.ScanResult;
 import org.wildfly.cve.scanner.sbom.ScannedSbom;
@@ -54,5 +55,21 @@ public final class ManifestScanner {
         final ScannedSbom sbom = ManifestSbom.of(resolved.values(), log);
         log.progress("Scanning " + sbom.components().size() + " streams of " + resolved.size() + " manifests");
         return scanner.scan(sbom);
+    }
+
+    /**
+     * Scans two sets of manifests (baseline and target) and computes the vulnerability diff between them.
+     *
+     * @param baselineManifests the coordinates of the baseline manifests
+     * @param targetManifests the coordinates of the target manifests
+     * @return the vulnerability diff
+     * @throws IllegalArgumentException if a coordinate is invalid or a manifest cannot be resolved
+     */
+    public VulnerabilityDiff diff(final List<String> baselineManifests, final List<String> targetManifests) {
+        log.progress("Scanning baseline manifests: " + String.join(", ", baselineManifests));
+        final ScanResult baseline = scan(baselineManifests);
+        log.progress("Scanning target manifests: " + String.join(", ", targetManifests));
+        final ScanResult target = scan(targetManifests);
+        return VulnerabilityDiff.between(baseline, target);
     }
 }

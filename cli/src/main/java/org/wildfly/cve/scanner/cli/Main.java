@@ -17,7 +17,9 @@ import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.engine.CveScanner;
 import org.wildfly.cve.scanner.engine.ScanOptions;
 import org.wildfly.cve.scanner.engine.ScanResult;
+import org.wildfly.cve.scanner.diff.VulnerabilityDiff;
 import org.wildfly.cve.scanner.jvm.JvmSpec;
+import org.wildfly.cve.scanner.report.DiffTable;
 import org.wildfly.cve.scanner.report.FindingsTable;
 import org.wildfly.cve.scanner.manifest.ManifestResolver;
 import org.wildfly.cve.scanner.manifest.ManifestScanner;
@@ -25,6 +27,7 @@ import org.wildfly.cve.scanner.sbom.SbomLocator;
 import org.wildfly.cve.scanner.suppression.SuppressionsSource;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
@@ -35,7 +38,8 @@ import picocli.CommandLine.Parameters;
 @Command(name = "wildfly-antenna", mixinStandardHelpOptions = true, versionProvider = Main.Version.class,
         description = "Scans a CycloneDX SBOM (compressed or not), the SBOM of an installation, the SBOM embedded in a bootable JAR "
                 + "or the streams of a channel manifest (--manifest) against Red Hat CSAF VEX data and OSV.dev. Prints the "
-                + "vulnerabilities found, and writes the SBOM enriched with them (not for a manifest).")
+                + "vulnerabilities found, and writes the SBOM enriched with them (not for a manifest).",
+        subcommands = { Main.DiffCommand.class })
 public final class Main implements Callable<Integer> {
 
     @Parameters(index = "0", arity = "0..1", paramLabel = "SBOM|DIR|JAR",
@@ -57,76 +61,8 @@ public final class Main implements Callable<Integer> {
                     + "bootable JAR, or in the current directory when scanning an installation directory).")
     private Path output;
 
-    @Option(names = "--cpe", paramLabel = "CPE",
-            description = "The CPE of the product, replacing the ones declared in the SBOM, "
-                    + "e.g. cpe:/a:redhat:jboss_enterprise_application_platform:8.1")
-    private String cpe;
-
-    @Option(names = "--suppressions", paramLabel = "FILE|URL", defaultValue = SuppressionsSource.WILDFLY_DEFAULT,
-            description = "The suppressions YAML file or https URL listing the CVEs triaged as not affecting WildFly "
-                    + "(default: ${DEFAULT-VALUE}, the file of wildfly-security/wildfly-sca-scanner). Applied only when "
-                    + "the SBOM contains no Red Hat built component, never to a JBoss EAP SBOM, in which case nothing "
-                    + "is fetched. Rules past their 'until' date are ignored.")
-    private String suppressions;
-
-    @Option(names = "--no-suppressions", description = "Report every vulnerability, do not apply any suppression.")
-    private boolean noSuppressions;
-
-    @Option(names = "--kev", description = "Look the vulnerabilities up in the CISA Known Exploited Vulnerabilities "
-            + "catalog, to tell which CVEs are known to be exploited (disabled by default).")
-    private boolean kev;
-
-    @Option(names = "--epss", description = "Look the vulnerabilities up in FIRST EPSS, to add their probability of "
-            + "exploitation in the next 30 days (disabled by default).")
-    private boolean epss;
-
-    @Option(names = "--nvd-fallback", description = "For the components OSV.dev reports nothing for, whose Maven "
-            + "artifact is in the CPE mappings, also ask NVD for the CVEs of their CPE and version. Such findings are "
-            + "marked as lower confidence. Without an NVD API key (environment variable NVD_API_KEY) NVD allows 5 "
-            + "requests per 30 seconds, so the first scan can take minutes; the answers are then cached.")
-    private boolean nvdFallback;
-
-    @Option(names = "--cpe-mappings", paramLabel = "FILE|URL", description = "The YAML file or https URL mapping Maven "
-            + "artifacts to NVD CPEs, used by --nvd-fallback (default: the mappings bundled with the scanner).")
-    private String cpeMappings;
-
-    @Option(names = "--jvm", paramLabel = "VENDOR:VERSION", description = "The JVM the server runs on, whose OpenJDK "
-            + "vulnerabilities are reported (default: the JVM running the scanner). VENDOR is one of: "
-            + "temurin, redhat, or openjdk for any other build of OpenJDK (Zulu, Corretto, Oracle OpenJDK, ...). "
-            + "VERSION is the one of 'java -version', e.g. temurin:21.0.7, openjdk:17.0.16. For the Red Hat build of "
-            + "OpenJDK (21 and later), the full version of its package is needed, as 'java -version' does not show "
-            + "it ('rpm -q java-21-openjdk'), e.g. redhat:21.0.13.1.2 or redhat:21.0.13.1.2-1.0 with the build.")
-    private String jvm;
-
-    @Option(names = "--no-jvm", description = "Do not scan the JVM.")
-    private boolean noJvm;
-
-    @Option(names = "--cache-dir", paramLabel = "DIR", description = "Where the answers of the services are cached "
-            + "(default: ${DEFAULT-VALUE}).", defaultValue = "${sys:user.home}/" + ScanOptions.DEFAULT_CACHE_DIRECTORY_NAME)
-    private Path cacheDir;
-
-    @Option(names = "--no-cache", description = "Do not cache the answers of the services.")
-    private boolean noCache;
-
-    @Option(names = "--cache-max-age", paramLabel = "HOURS", defaultValue = "24",
-            description = "How long a cached answer is used before being downloaded again (default: ${DEFAULT-VALUE}). "
-                    + "The vulnerability and VEX documents are kept 7 times longer.")
-    private long cacheMaxAgeHours;
-
-    @Option(names = "--workers", paramLabel = "N", defaultValue = "20",
-            description = "Number of concurrent requests (default: ${DEFAULT-VALUE}).")
-    private int workers;
-
-    @Option(names = "--timeout", paramLabel = "SECONDS", defaultValue = "30",
-            description = "Timeout of a request (default: ${DEFAULT-VALUE}).")
-    private int timeoutSeconds;
-
-    @Option(names = "--width", paramLabel = "COLUMNS", description = "Maximum width of the findings table, long names "
-            + "and versions are shortened to fit (default: ${DEFAULT-VALUE}).", defaultValue = "120")
-    private int width;
-
-    @Option(names = { "-v", "--verbose" }, description = "Print the progress of the scan.")
-    private boolean verbose;
+    @Mixin
+    private ScanOptionsMixin scanOptions = new ScanOptionsMixin();
 
     public static void main(final String[] args) {
         System.exit(new CommandLine(new Main()).execute(args));
@@ -143,33 +79,27 @@ public final class Main implements Callable<Integer> {
             System.err.println("Error: --output cannot be used with --manifest, no SBOM is written");
             return 1;
         }
-        if (cacheMaxAgeHours < 1) {
-            System.err.println("Error: --cache-max-age must be at least 1 hour");
-            return 1;
-        }
-        if (noJvm && jvm != null) {
-            System.err.println("Error: --jvm and --no-jvm cannot be used together");
-            return 1;
-        }
+        final ConsoleLog log = new ConsoleLog(System.err, scanOptions.verbose, color());
         final ScanOptions options;
         try {
-            options = scanOptions();
+            options = scanOptions.toScanOptions(log, scanManifests);
         } catch (IllegalArgumentException e) {
             System.err.println("Error: " + e.getMessage());
             return 1;
         }
         if (scanManifests) {
+            final ManifestScanner manifestScanner = new ManifestScanner(CveScanner.create(options),
+                    ManifestResolver.maven(), options.log());
             final ScanResult result;
             try {
-                result = new ManifestScanner(CveScanner.create(options), ManifestResolver.maven(), options.log())
-                        .scan(manifests);
+                result = manifestScanner.scan(manifests);
             } catch (IllegalArgumentException e) {
                 System.err.println("Error: " + e.getMessage());
                 return 1;
             }
             System.err.println("Scanned " + result.totalComponents() + " streams: " + result.vulnerabilities().size()
                     + " vulnerabilities affecting " + result.affectedComponents().size() + " streams");
-            FindingsTable.lines(result, width, color()).forEach(System.out::println);
+            FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
             return 0;
         }
         final Path target;
@@ -189,46 +119,170 @@ public final class Main implements Callable<Integer> {
         System.err.println("Scanned " + result.totalComponents() + " components: " + result.vulnerabilities().size()
                 + " vulnerabilities affecting " + result.affectedComponents().size() + " components");
         System.err.println("Enriched SBOM written to " + target);
-        FindingsTable.lines(result, width, color()).forEach(System.out::println);
+        FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
         return 0;
+    }
+
+    /**
+     * Subcommand that computes vulnerability differences between baseline and target channel manifests.
+     */
+    @Command(name = "diff", mixinStandardHelpOptions = true,
+            description = "Scans two WildFly channel manifests (baseline and target) and diffs their vulnerabilities, "
+                    + "reporting what is fixed, introduced, and unresolved.")
+    public static final class DiffCommand implements Callable<Integer> {
+
+        @Option(names = "--baseline", required = true, split = ",", paramLabel = "GAV",
+                description = "The baseline WildFly channel manifest GAV(s), e.g. org.wildfly.channels:wildfly:39.0.0.Final. "
+                        + "Can be repeated or comma separated.")
+        private List<String> baseline;
+
+        @Option(names = "--target", required = true, split = ",", paramLabel = "GAV",
+                description = "The target WildFly channel manifest GAV(s), e.g. org.wildfly.channels:wildfly:42.0.1.Final. "
+                        + "Can be repeated or comma separated.")
+        private List<String> target;
+
+        @Mixin
+        private ScanOptionsMixin scanOptions = new ScanOptionsMixin();
+
+        @Override
+        public Integer call() {
+            final ConsoleLog log = new ConsoleLog(System.err, scanOptions.verbose, color());
+            final ScanOptions options;
+            try {
+                options = scanOptions.toScanOptions(log, true);
+            } catch (IllegalArgumentException e) {
+                System.err.println("Error: " + e.getMessage());
+                return 1;
+            }
+            final ManifestScanner manifestScanner = new ManifestScanner(CveScanner.create(options),
+                    ManifestResolver.maven(), options.log());
+            final VulnerabilityDiff diffResult;
+            try {
+                diffResult = manifestScanner.diff(baseline, target);
+            } catch (IllegalArgumentException e) {
+                System.err.println("Error: " + e.getMessage());
+                return 1;
+            }
+            System.err.println("Vulnerability diff: " + diffResult.fixed().size() + " fixed, "
+                    + diffResult.introduced().size() + " introduced, " + diffResult.unresolved().size()
+                    + " unresolved");
+            DiffTable.lines(diffResult, scanOptions.width, color()).forEach(System.out::println);
+            return 0;
+        }
+    }
+
+    /**
+     * Options common to SBOM, manifest scanning, and diffing.
+     */
+    public static class ScanOptionsMixin {
+
+        @Option(names = "--cpe", paramLabel = "CPE",
+                description = "The CPE of the product, replacing the ones declared in the SBOM, "
+                        + "e.g. cpe:/a:redhat:jboss_enterprise_application_platform:8.1")
+        String cpe;
+
+        @Option(names = "--suppressions", paramLabel = "FILE|URL", defaultValue = SuppressionsSource.WILDFLY_DEFAULT,
+                description = "The suppressions YAML file or https URL listing the CVEs triaged as not affecting WildFly "
+                        + "(default: ${DEFAULT-VALUE}, the file of wildfly-security/wildfly-sca-scanner). Applied only when "
+                        + "the SBOM contains no Red Hat built component, never to a JBoss EAP SBOM, in which case nothing "
+                        + "is fetched. Rules past their 'until' date are ignored.")
+        String suppressions;
+
+        @Option(names = "--no-suppressions", description = "Report every vulnerability, do not apply any suppression.")
+        boolean noSuppressions;
+
+        @Option(names = "--kev", description = "Look the vulnerabilities up in the CISA Known Exploited Vulnerabilities "
+                + "catalog, to tell which CVEs are known to be exploited (disabled by default).")
+        boolean kev;
+
+        @Option(names = "--epss", description = "Look the vulnerabilities up in FIRST EPSS, to add their probability of "
+                + "exploitation in the next 30 days (disabled by default).")
+        boolean epss;
+
+        @Option(names = "--nvd-fallback", description = "For the components OSV.dev reports nothing for, whose Maven "
+                + "artifact is in the CPE mappings, also ask NVD for the CVEs of their CPE and version. Such findings are "
+                + "marked as lower confidence. Without an NVD API key (environment variable NVD_API_KEY) NVD allows 5 "
+                + "requests per 30 seconds, so the first scan can take minutes; the answers are then cached.")
+        boolean nvdFallback;
+
+        @Option(names = "--cpe-mappings", paramLabel = "FILE|URL", description = "The YAML file or https URL mapping Maven "
+                + "artifacts to NVD CPEs, used by --nvd-fallback (default: the mappings bundled with the scanner).")
+        String cpeMappings;
+
+        @Option(names = "--jvm", paramLabel = "VENDOR:VERSION", description = "The JVM the server runs on, whose OpenJDK "
+                + "vulnerabilities are reported (default: the JVM running the scanner). VENDOR is one of: "
+                + "temurin, redhat, or openjdk for any other build of OpenJDK (Zulu, Corretto, Oracle OpenJDK, ...). "
+                + "VERSION is the one of 'java -version', e.g. temurin:21.0.7, openjdk:17.0.16. For the Red Hat build of "
+                + "OpenJDK (21 and later), the full version of its package is needed, as 'java -version' does not show "
+                + "it ('rpm -q java-21-openjdk'), e.g. redhat:21.0.13.1.2 or redhat:21.0.13.1.2-1.0 with the build.")
+        String jvm;
+
+        @Option(names = "--no-jvm", description = "Do not scan the JVM.")
+        boolean noJvm;
+
+        @Option(names = "--cache-dir", paramLabel = "DIR", description = "Where the answers of the services are cached "
+                + "(default: ${DEFAULT-VALUE}).", defaultValue = "${sys:user.home}/" + ScanOptions.DEFAULT_CACHE_DIRECTORY_NAME)
+        Path cacheDir;
+
+        @Option(names = "--no-cache", description = "Do not cache the answers of the services.")
+        boolean noCache;
+
+        @Option(names = "--cache-max-age", paramLabel = "HOURS", defaultValue = "24",
+                description = "How long a cached answer is used before being downloaded again (default: ${DEFAULT-VALUE}). "
+                        + "The vulnerability and VEX documents are kept 7 times longer.")
+        long cacheMaxAgeHours;
+
+        @Option(names = "--workers", paramLabel = "N", defaultValue = "20",
+                description = "Number of concurrent requests (default: ${DEFAULT-VALUE}).")
+        int workers;
+
+        @Option(names = "--timeout", paramLabel = "SECONDS", defaultValue = "30",
+                description = "Timeout of a request (default: ${DEFAULT-VALUE}).")
+        int timeoutSeconds;
+
+        @Option(names = "--width", paramLabel = "COLUMNS", description = "Maximum width of the findings table, long names "
+                + "and versions are shortened to fit (default: ${DEFAULT-VALUE}).", defaultValue = "120")
+        int width;
+
+        @Option(names = { "-v", "--verbose" }, description = "Print the progress of the scan.")
+        boolean verbose;
+
+        ScanOptions toScanOptions(final ScanLog log, final boolean isManifestScan) {
+            if (cacheMaxAgeHours < 1) {
+                throw new IllegalArgumentException("--cache-max-age must be at least 1 hour");
+            }
+            if (noJvm && jvm != null) {
+                throw new IllegalArgumentException("--jvm and --no-jvm cannot be used together");
+            }
+            final JvmSpec jvmSpec;
+            if (noJvm) {
+                jvmSpec = null;
+            } else if (jvm != null) {
+                jvmSpec = JvmSpec.parse(jvm);
+            } else {
+                jvmSpec = isManifestScan ? null : JvmSpec.running(log).orElse(null);
+            }
+            return ScanOptions.builder()
+                    .cacheDirectory(noCache ? null : cacheDir)
+                    .cacheMaxAge(Duration.ofHours(cacheMaxAgeHours))
+                    .workers(workers)
+                    .timeout(Duration.ofSeconds(timeoutSeconds))
+                    .cpeOverride(cpe)
+                    .suppressions(noSuppressions ? null : suppressions)
+                    .kev(kev)
+                    .epss(epss)
+                    .nvdFallback(nvdFallback)
+                    .cpeMappings(cpeMappings)
+                    .nvdApiKey(System.getenv("NVD_API_KEY"))
+                    .jvm(jvmSpec)
+                    .log(log)
+                    .build();
+        }
     }
 
     /** Colors the findings on a terminal only: not when redirected, and not with NO_COLOR, see picocli's AUTO. */
     private static boolean color() {
         return CommandLine.Help.Ansi.AUTO.enabled();
-    }
-
-    private ScanOptions scanOptions() {
-        final ConsoleLog log = new ConsoleLog(System.err, verbose, color());
-        return ScanOptions.builder()
-                .cacheDirectory(noCache ? null : cacheDir)
-                .cacheMaxAge(Duration.ofHours(cacheMaxAgeHours))
-                .workers(workers)
-                .timeout(Duration.ofSeconds(timeoutSeconds))
-                .cpeOverride(cpe)
-                .suppressions(noSuppressions ? null : suppressions)
-                .kev(kev)
-                .epss(epss)
-                .nvdFallback(nvdFallback)
-                .cpeMappings(cpeMappings)
-                .nvdApiKey(System.getenv("NVD_API_KEY"))
-                .jvm(jvmToScan(log))
-                .log(log)
-                .build();
-    }
-
-    /**
-     * The JVM of {@code --jvm}, else the one running the scanner, none with {@code --no-jvm}. A channel manifest is
-     * not a server, so no JVM is scanned for it unless one is given.
-     */
-    private JvmSpec jvmToScan(final ScanLog log) {
-        if (noJvm) {
-            return null;
-        }
-        if (jvm != null) {
-            return JvmSpec.parse(jvm);
-        }
-        return manifests != null && !manifests.isEmpty() ? null : JvmSpec.running(log).orElse(null);
     }
 
     static Path defaultOutput(final Path input) {

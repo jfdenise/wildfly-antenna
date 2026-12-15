@@ -20,8 +20,15 @@ import org.wildfly.channel.MavenCoordinate;
 import org.wildfly.channel.Stream;
 import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.model.Ecosystem;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.wildfly.cve.scanner.cache.ResponseCache;
+import org.wildfly.cve.scanner.diff.VulnerabilityDiff;
+import org.wildfly.cve.scanner.engine.CveScanner;
+import org.wildfly.cve.scanner.engine.ScanOptions;
+import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.sbom.ScannedSbom;
+import org.wildfly.cve.scanner.util.Json;
 
 class ManifestTest {
 
@@ -103,5 +110,39 @@ class ManifestTest {
                         org.assertj.core.groups.Tuple.tuple("io.undertow:undertow-core", "2.3.26.Final", Ecosystem.MAVEN),
                         org.assertj.core.groups.Tuple.tuple("com.example:lib", "1.0", Ecosystem.MAVEN));
         assertThat(sbom.productCpes().all()).isEmpty();
+    }
+
+    @Test
+    void manifestScannerComputesDiffBetweenTwoManifests() {
+        final MavenCoordinate v42_0_0 = new MavenCoordinate("org.wildfly.channels", "wildfly", "42.0.0.Final");
+        final MavenCoordinate v42_0_1 = new MavenCoordinate("org.wildfly.channels", "wildfly", "42.0.1.Final");
+
+        final ManifestResolver resolver = new ManifestResolver(coordinate -> {
+            if (coordinate.equals(v42_0_0)) {
+                return new ChannelManifest(null, "wildfly", null, List.of(new Stream("com.example", "a", "1.0")));
+            }
+            return new ChannelManifest(null, "wildfly", null, List.of(new Stream("com.example", "a", "2.0")));
+        }, MavenCoordinate::getVersion);
+
+        final com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        final CveScanner cveScanner = new CveScanner(ScanOptions.builder().build(), new JsonHttpClient() {
+            @Override
+            public java.util.Optional<JsonNode> get(final java.net.URI uri) {
+                return java.util.Optional.empty();
+            }
+
+            @Override
+            public JsonNode post(final java.net.URI uri, final JsonNode body) {
+                return mapper.createObjectNode();
+            }
+        }, ResponseCache.disabled());
+
+        final ManifestScanner scanner = new ManifestScanner(cveScanner, resolver, ScanLog.NONE);
+        final VulnerabilityDiff diff = scanner.diff(
+                List.of("org.wildfly.channels:wildfly:42.0.0.Final"),
+                List.of("org.wildfly.channels:wildfly:42.0.1.Final"));
+
+        assertThat(diff).isNotNull();
+        assertThat(diff.isEmpty()).isTrue();
     }
 }

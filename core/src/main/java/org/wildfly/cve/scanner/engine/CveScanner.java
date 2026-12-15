@@ -174,7 +174,7 @@ public final class CveScanner {
             affected.add(jvm.jvm());
         }
         return new ScanResult(sbom.components().size(), (int) downstream, vulnerabilities, affected,
-                jvm == null ? null : jvm.jvm());
+                jvm == null ? null : jvm.jvm(), sbom.components());
     }
 
     /**

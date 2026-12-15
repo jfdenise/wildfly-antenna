@@ -148,7 +148,7 @@ toCheck:
 ```
 
 - **`notMapped` and `toCheck` are ignored by the scanner.** They record decisions for the
-  [CPE mapping tool](../README.md#cpe-mapping-tool): `notMapped` is an artifact looked at and not mapped, with the
+  [CPE mapping tool](cpe-mapping-tool.md): `notMapped` is an artifact looked at and not mapped, with the
   reason, `toCheck` an artifact the tool found in an SBOM that nobody has decided about, with the products of the NVD
   dictionary whose name looks alike. Each section is sorted by `groupId`, then `artifactId`, and an artifact is in one
   section only (the loader rejects the file otherwise).
