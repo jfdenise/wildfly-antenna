@@ -126,6 +126,13 @@ public final class DiffTable {
         displayed.forEach(row -> lines.add(format(fit(row, widths, shown), widths, color ? styles(shown, row) : null)));
         lines.add("");
         lines.addAll(summary(diff, color));
+        final List<String> notApplicable = all.stream().map(DiffEntry::vulnerability)
+                .filter(v -> v.notApplicable() != null).map(VulnerabilityRecord::id).distinct().sorted().toList();
+        if (!notApplicable.isEmpty()) {
+            lines.add("Not applicable, kept in the report (" + all.stream().map(e -> e.vulnerability().notApplicable())
+                    .filter(java.util.Objects::nonNull).distinct().sorted().collect(Collectors.joining("; ")) + "): "
+                    + String.join(", ", notApplicable));
+        }
         return lines;
     }
 

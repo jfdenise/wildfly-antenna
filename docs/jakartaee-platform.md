@@ -16,11 +16,13 @@ APIs, so the detection reads those.
 
 ## 2. Display
 
-One line, on the error output with the other progress lines (`Scanned ...`), for an SBOM, an installation, a bootable
-JAR and `--manifest`:
+On the error output with the other progress lines (`Scanned ...`), for an SBOM, an installation, a bootable JAR and
+`--manifest`: the platform and, for an SBOM, an installation and a bootable JAR, the JVM of the scan, which is the other
+condition of the rules (see section 6):
 
 ```
 Jakarta EE platform: Jakarta EE 11 (9 of 9 specification APIs found)
+JVM: temurin:25.0.1 (--jvm)
 ```
 
 `diff` shows the platform of both sides, which is how an EE 10 to EE 11 comparison states what it compares:
@@ -28,6 +30,11 @@ Jakarta EE platform: Jakarta EE 11 (9 of 9 specification APIs found)
 ```
 Jakarta EE platform: baseline Jakarta EE 10 (9 of 9 specification APIs found), target Jakarta EE 11 (9 of 9 specification APIs found)
 ```
+
+The JVM line says where the JVM comes from: `(--jvm)`, or `(the JVM running the scanner)`, the default, which may not be
+the JVM of the server. It is `none` with `--no-jvm`, or when the running JVM is not supported (Semeru, OpenJ9, GraalVM,
+a Red Hat build: use `--jvm`). `--manifest` and `diff` have no JVM unless `--jvm` is given, and only then print the JVM
+line. A rule with a Java condition is never applied without a JVM.
 
 | Message | Meaning |
 |---|---|
@@ -131,11 +138,79 @@ A first EE 10 provisioning, which was found to hold EE 11 jars (`jakarta.servlet
 feature pack, was not detected by its name or feature pack but by its APIs. This is the reason the detection reads
 the APIs and not the feature pack.
 
-## 6. Limits
+## 6. Findings that do not apply to a platform or a JVM
 
-- The platform is the one of the **specification APIs**. It says nothing about which vulnerabilities apply: the
-  findings are not filtered by platform, in particular no CVE is removed for the Security Manager. On the two servers of
-  41.0.1.Final both scans have the same 21 vulnerabilities, and none of their descriptions mentions the Security Manager.
+A vulnerability can apply to one platform and not to another, even on a component the two share, and to one JVM and
+not to another. The first such case is the **Security Manager**: Jakarta EE 11 does not support it (standard WildFly
+40 and later refuses to start with it and no longer ships its subsystem), EE 10 still can, and Java 24 and later
+disable it for good (JEP 486), whatever the platform. A vulnerability that can only be exploited through the Security
+Manager does not apply to an EE 11 server, nor to a server running on Java 24 or later.
+
+Such a finding is **never removed**. It stays in the report, with a status stating that it does not apply and why, so
+that the reader can see the rule and disagree with it:
+
+- when the finding has no analysis yet, the CycloneDX analysis is `not_affected`, with the justification
+  `requires_environment`, and the detail names the platform and the rule, for example `Does not apply on Jakarta EE 11,
+  rule security-manager: requires the Java Security Manager, which Jakarta EE 11 does not support`. When it already has
+  one, see the paragraph below. In both cases the property `wildfly-antenna:not-applicable` of the vulnerability holds
+  the reason;
+- the table shows `not_affected` in the `ANALYSIS` column, which is displayed as soon as a finding has an analysis, and
+  ends with a line naming the rule and the vulnerabilities:
+  `Not applicable, kept in the report (on Jakarta EE 11, rule security-manager: ...): CVE-...`. `diff` ends with the
+  same line.
+
+Each condition is enough on its own, and the reason says each one that holds, for example `on Jakarta EE 11, rule
+security-manager: ... and on Java 25 (temurin:25.0.1), rule security-manager: ...`. The platform condition only holds
+when the platform is **detected**, never when it is unknown or ambiguous. The Java condition only holds when the JVM
+is known: it is the JVM of the scan, the one given with `--jvm` or, by default, the one running the scanner (none for
+`--manifest`, and none with `--no-jvm`, which never applies it). A vulnerability that
+already has an analysis (Red Hat VEX, triage) **says both**: it keeps the state and the justification of that analysis,
+which is more specific than a rule, and the statement of the rule is appended to its detail, for example
+`<VEX detail> | Does not apply on Jakarta EE 11, rule security-manager: ...`. The table also lists it on the `Not
+applicable` line, so the rule is visible even when the state is the VEX one, for example `in_triage`. The rules are
+applied by `scan` after the findings are correlated, so they apply to an SBOM, an installation, a bootable JAR,
+`--manifest` and `diff` alike.
+
+### 6.1 The rules file
+
+[`core/src/main/resources/jakartaee-rules.properties`](../core/src/main/resources/jakartaee-rules.properties), bundled
+with the scanner:
+
+```properties
+rule.security-manager.platforms=11
+rule.security-manager.reason=requires the Java Security Manager, which Jakarta EE 11 does not support
+rule.security-manager.min-java=24
+rule.security-manager.java-reason=requires the Java Security Manager, which Java 24 and later permanently disable (JEP 486)
+rule.security-manager.ids=CVE-2017-5648, CVE-2026-15560
+```
+
+| Key | Value |
+|---|---|
+| `rule.<id>.ids` | The curated vulnerabilities, comma separated, matched by id. Required. |
+| `rule.<id>.platforms` | Optional. The platform ids the vulnerabilities do not apply to, comma separated. |
+| `rule.<id>.reason` | Why, shown in the analysis. Required with `platforms`. |
+| `rule.<id>.min-java` | Optional. The first Java feature release the vulnerabilities do not apply to, for example `24`. |
+| `rule.<id>.java-reason` | Why, shown in the analysis. Required with `min-java`. |
+
+A rule needs `platforms`, `min-java` or both. The vulnerabilities are **curated, not guessed from their text**: the
+description of a vulnerability cannot tell one that **requires** the Security Manager from one that it **mitigates**
+(CVE-2020-9484 says "the default unless a SecurityManager is used", the Security Manager is a mitigation there).
+Only list a vulnerability that cannot be exploited without the environment. The curated ones are CVE-2017-5648 (Tomcat,
+"when running an untrusted application under a SecurityManager") and CVE-2026-15560 (openjdk-orb, "when EAP runs with
+-secmgr").
+
+On the two servers of 41.0.1.Final, both scans have the same 21 vulnerabilities, and none of them is curated, so the
+rule marks nothing today. The rule is covered by unit tests.
+
+## 7. Limits
+
+- The platform is the one of the **specification APIs**.
+- Only the Security Manager rule exists, and only its curated vulnerabilities are caught. A vulnerability that needs
+  the Security Manager and is not listed is not marked.
+- The Java condition is the feature release of the JVM of the scan (`--jvm`, by default the one running the scanner,
+  which may not be the one the server runs on: it is not known from its SBOM or its installation). `diff` uses one JVM
+  for both sides.
 - The rules need an update for each new Jakarta EE platform.
-- The platform is not recorded in the enriched SBOM, it is only displayed.
+- The platform is not recorded in the enriched SBOM, only the findings not applicable to it are.
 - A library scan with no Jakarta specification API is `unknown`.
+- Bundled rules are the only source: there is no option to give another file.

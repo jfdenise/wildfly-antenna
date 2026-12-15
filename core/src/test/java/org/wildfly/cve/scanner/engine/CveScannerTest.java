@@ -159,6 +159,37 @@ class CveScannerTest {
     }
 
     @Test
+    void aCuratedSecurityManagerVulnerabilityIsKeptButNotApplicableOnEe11() throws IOException {
+        services.osvVulnerability("GHSA-bbbb", "CVE-2017-5648", "Request leak under a SecurityManager");
+        addServletApi("6.1.0");
+
+        final VulnerabilityRecord ee11 = find(scan(ScanOptions.builder().build()), "CVE-2017-5648");
+
+        assertThat(ee11).isNotNull();
+        assertThat(ee11.analysis().state()).isEqualTo(AnalysisState.NOT_AFFECTED);
+        assertThat(ee11.notApplicable()).contains("Jakarta EE 11", "security-manager");
+    }
+
+    @Test
+    void aCuratedSecurityManagerVulnerabilityIsNotMarkedOnEe10() throws IOException {
+        services.osvVulnerability("GHSA-bbbb", "CVE-2017-5648", "Request leak under a SecurityManager");
+        addServletApi("6.0.0");
+
+        final VulnerabilityRecord ee10 = find(scan(ScanOptions.builder().build()), "CVE-2017-5648");
+
+        assertThat(ee10.analysis()).isNull();
+        assertThat(ee10.notApplicable()).isNull();
+    }
+
+    private void addServletApi(final String version) throws IOException {
+        Files.writeString(sbom, Files.readString(sbom).replace("\"components\": [", "\"components\": [\n    {\n"
+                + "      \"type\": \"library\",\n      \"bom-ref\": \"servlet\",\n"
+                + "      \"group\": \"jakarta.servlet\",\n      \"name\": \"jakarta.servlet-api\",\n"
+                + "      \"version\": \"" + version + "\",\n"
+                + "      \"purl\": \"pkg:maven/jakarta.servlet/jakarta.servlet-api@" + version + "?type=jar\"\n    },"));
+    }
+
+    @Test
     void suppressionsAreFetchedFromAnUrlOnlyForWildFly() throws IOException {
         final String url = "https://example.org/suppressions.yaml";
         services.texts.put(url, suppressionsYaml("CVE-2024-3333"));

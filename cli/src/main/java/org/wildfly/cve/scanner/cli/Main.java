@@ -100,6 +100,9 @@ public final class Main implements Callable<Integer> {
             System.err.println("Scanned " + result.totalComponents() + " streams: " + result.vulnerabilities().size()
                     + " vulnerabilities affecting " + result.affectedComponents().size() + " streams");
             System.err.println("Jakarta EE platform: " + result.platform().summary());
+            if (options.jvm() != null) {
+                System.err.println(scanOptions.jvmLine(options));
+            }
             FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
             return 0;
         }
@@ -120,6 +123,7 @@ public final class Main implements Callable<Integer> {
         System.err.println("Scanned " + result.totalComponents() + " components: " + result.vulnerabilities().size()
                 + " vulnerabilities affecting " + result.affectedComponents().size() + " components");
         System.err.println("Jakarta EE platform: " + result.platform().summary());
+        System.err.println(scanOptions.jvmLine(options));
         System.err.println("Enriched SBOM written to " + target);
         FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
         return 0;
@@ -167,6 +171,9 @@ public final class Main implements Callable<Integer> {
             }
             System.err.println("Jakarta EE platform: baseline " + diffResult.baseline().platform().summary()
                     + ", target " + diffResult.target().platform().summary());
+            if (options.jvm() != null) {
+                System.err.println(scanOptions.jvmLine(options));
+            }
             System.err.println("Vulnerability diff: " + diffResult.fixed().size() + " fixed, "
                     + diffResult.introduced().size() + " introduced, " + diffResult.unresolved().size()
                     + " unresolved");
@@ -250,6 +257,20 @@ public final class Main implements Callable<Integer> {
 
         @Option(names = { "-v", "--verbose" }, description = "Print the progress of the scan.")
         boolean verbose;
+
+        /**
+         * @param options the options of the scan
+         * @return the line telling the JVM of the scan, and where it comes from
+         */
+        String jvmLine(final ScanOptions options) {
+            if (options.jvm() != null) {
+                return "JVM: " + options.jvm().display() + (jvm != null ? " (--jvm)" : " (the JVM running the scanner)");
+            }
+            if (noJvm) {
+                return "JVM: none (--no-jvm)";
+            }
+            return "JVM: none (the JVM running the scanner is not supported, use --jvm)";
+        }
 
         ScanOptions toScanOptions(final ScanLog log, final boolean isManifestScan) {
             if (cacheMaxAgeHours < 1) {

@@ -51,6 +51,9 @@ import org.wildfly.cve.scanner.redhat.VexDocument;
 import org.wildfly.cve.scanner.sbom.ProductCpes;
 import org.wildfly.cve.scanner.sbom.SbomReader;
 import org.wildfly.cve.scanner.sbom.ScannedSbom;
+import org.wildfly.cve.scanner.platform.PlatformDetection;
+import org.wildfly.cve.scanner.platform.PlatformFindingRules;
+import org.wildfly.cve.scanner.platform.PlatformRules;
 import org.wildfly.cve.scanner.suppression.Suppressions;
 import org.wildfly.cve.scanner.suppression.SuppressionsSource;
 
@@ -165,6 +168,7 @@ public final class CveScanner {
         log.info("Found " + vulnerabilities.size() + " vulnerabilities");
         final JvmScanner.Findings jvm = scanJvm(vulnerabilities);
         addExploitData(vulnerabilities);
+        markNotApplicable(vulnerabilities, sbom);
 
         final Set<String> affectedRefs = new LinkedHashSet<>();
         vulnerabilities.forEach(v -> v.affected().forEach(a -> affectedRefs.add(a.bomRef())));
@@ -175,6 +179,19 @@ public final class CveScanner {
         }
         return new ScanResult(sbom.components().size(), (int) downstream, vulnerabilities, affected,
                 jvm == null ? null : jvm.jvm(), sbom.components());
+    }
+
+    /**
+     * Applies the Jakarta EE rules: a vulnerability that does not apply to the platform of the server or to its JVM,
+     * for example one that needs the Security Manager on Jakarta EE 11, is kept, with an analysis stating that it is not
+     * affected.
+     */
+    private void markNotApplicable(final List<VulnerabilityRecord> vulnerabilities, final ScannedSbom sbom) {
+        final PlatformDetection platform = PlatformDetection.detect(sbom.components(), PlatformRules.bundled());
+        final List<String> marked = PlatformFindingRules.bundled().apply(vulnerabilities, platform, options.jvm());
+        if (!marked.isEmpty()) {
+            log.info(marked.size() + " vulnerabilities do not apply to this server: " + marked);
+        }
     }
 
     /**

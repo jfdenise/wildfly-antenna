@@ -86,8 +86,9 @@ public final class FindingsTable {
 
     /**
      * Renders the findings of a scan. The rows are sorted by component then by vulnerability. The analysis column is
-     * only displayed when some components were checked against the Red Hat security data, as it is the only source of
-     * an analysis. The {@code EPSS} (probability of exploitation in the next 30 days) and {@code KEV} (known to be
+     * only displayed when some components were checked against the Red Hat security data, or a vulnerability has an
+     * analysis (for example one that does not apply to the Jakarta EE platform of the server). The {@code EPSS}
+     * (probability of exploitation in the next 30 days) and {@code KEV} (known to be
      * exploited, from the CISA catalog) columns are each only displayed when the scan found their data. The
      * {@code SHADED IN} column is only displayed when a vulnerable component is nested in another one (shaded or bundled
      * into it): it names that component, and is {@code -} for a component of the top level.
@@ -113,9 +114,11 @@ public final class FindingsTable {
         }
         final boolean hasEpss = result.vulnerabilities().stream().anyMatch(v -> v.epss() != null);
         final boolean hasKev = result.vulnerabilities().stream().anyMatch(v -> v.knownExploited() != null);
+        final boolean hasAnalysis = result.downstreamComponents() > 0
+                || result.vulnerabilities().stream().anyMatch(v -> v.analysis() != null);
         final boolean hasShaded = rows.stream().anyMatch(r -> !r[SHADED].equals(NONE));
         final int[] shown = java.util.stream.IntStream.range(0, HEADERS.length)
-                .filter(i -> (i != ANALYSIS || result.downstreamComponents() > 0)
+                .filter(i -> (i != ANALYSIS || hasAnalysis)
                         && (i != EPSS || hasEpss) && (i != KEV || hasKev) && (i != SHADED || hasShaded))
                 .toArray();
         final int columns = shown.length;
@@ -146,6 +149,13 @@ public final class FindingsTable {
         if (!cpeMatched.isEmpty()) {
             lines.add("Lower confidence, found by matching the CPE in NVD (OSV.dev reports nothing for these "
                     + "components): " + String.join(", ", cpeMatched));
+        }
+        final List<String> notApplicable = result.vulnerabilities().stream().filter(v -> v.notApplicable() != null)
+                .map(VulnerabilityRecord::id).sorted().toList();
+        if (!notApplicable.isEmpty()) {
+            lines.add("Not applicable, kept in the report (" + result.vulnerabilities().stream()
+                    .map(VulnerabilityRecord::notApplicable).filter(java.util.Objects::nonNull).distinct().sorted()
+                    .collect(Collectors.joining("; ")) + "): " + String.join(", ", notApplicable));
         }
         return lines;
     }

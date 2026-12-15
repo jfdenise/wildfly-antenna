@@ -9,8 +9,10 @@ that matter for it:
 - **Scans the JVM the server runs on** (any build of OpenJDK, and the Red Hat build of OpenJDK), by default the JVM that runs
   the scanner, or the one given with `--jvm`. See [JVM vulnerabilities](docs/jvm.md).
 - **Supports the specifics of the Jakarta EE specifications**: it detects the Jakarta EE platform of a server and
-  applies some filtering rules to the findings (no such rule is implemented yet). See
-  [Jakarta EE platform detection](docs/jakartaee-platform.md).
+  applies some rules to the findings: a vulnerability that does not apply to the platform or to the JVM (for example
+  one that needs the Security Manager, which Jakarta EE 11 and Java 24 and later do not support) is kept, flagged
+  `not_affected` with the rule as reason.
+  See [Jakarta EE platform detection](docs/jakartaee-platform.md).
 - **Applies the triage decisions** of the WildFly team.
 - **Scans before the server exists**, from a WildFly channel manifest.
 - **Diffs vulnerabilities between releases**, comparing channel manifests with the `diff` subcommand (`--baseline` and `--target`). See [Manifest and Vulnerability Diffing](docs/manifest-diff.md).

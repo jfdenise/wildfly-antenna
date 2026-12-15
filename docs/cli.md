@@ -185,14 +185,20 @@ The file is CycloneDX JSON. Its content is described in the [specification](spec
 ### Jakarta EE platform
 
 Besides the table, the scan prints on the error output the Jakarta EE platform it scanned, for an SBOM, an
-installation, a bootable JAR, `--manifest` and, for both sides, `diff`:
+installation, a bootable JAR, `--manifest` and, for both sides, `diff`. For an SBOM, an installation and a bootable JAR
+it also prints the JVM of the scan, and for `--manifest` and `diff` only when `--jvm` is given:
 
 ```
 Jakarta EE platform: Jakarta EE 11 (9 of 9 specification APIs found)
+JVM: temurin:25.0.1 (--jvm)
 ```
 
-It is detected from the versions of the Jakarta specification APIs, and is `unknown` or `ambiguous` when they do not
-tell. See [Jakarta EE platform detection](jakartaee-platform.md).
+The platform is detected from the versions of the Jakarta specification APIs, and is `unknown` or `ambiguous` when they
+do not tell. The JVM is the one of `--jvm` or, by default, the one running the scanner, which may not be the one the
+server runs on. A vulnerability that does not apply to the platform or to the JVM of the scan (for example one that needs the
+Security Manager, on Jakarta EE 11 or on Java 24 and later) is kept in the table with `not_affected` in the `ANALYSIS`
+column, and a last line names the rule and the CVEs. A vulnerability that already has an analysis keeps its state, and
+the rule is appended to its detail. See [Jakarta EE platform detection](jakartaee-platform.md).
 
 ### Findings table
 

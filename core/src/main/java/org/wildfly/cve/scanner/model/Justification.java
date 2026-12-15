@@ -10,5 +10,7 @@ package org.wildfly.cve.scanner.model;
  */
 public enum Justification {
     CODE_NOT_REACHABLE,
-    REQUIRES_CONFIGURATION
+    REQUIRES_CONFIGURATION,
+    /** The vulnerability needs an environment the scanned product does not offer, such as the Security Manager. */
+    REQUIRES_ENVIRONMENT
 }

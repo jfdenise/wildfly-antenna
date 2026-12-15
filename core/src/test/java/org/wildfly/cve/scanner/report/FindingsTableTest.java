@@ -15,6 +15,7 @@ import org.wildfly.cve.scanner.model.Analysis;
 import org.wildfly.cve.scanner.model.AnalysisState;
 import org.wildfly.cve.scanner.model.AffectedComponent;
 import org.wildfly.cve.scanner.model.Ecosystem;
+import org.wildfly.cve.scanner.model.Justification;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.ScoringMethod;
 import org.wildfly.cve.scanner.model.Severity;
@@ -91,6 +92,24 @@ class FindingsTableTest {
 
         assertThat(lines.get(0)).startsWith("COMPONENT").endsWith("FIXED IN").doesNotContain("ANALYSIS");
         assertThat(lines.get(2)).startsWith("moment").contains("2.30.1", "CVE-2026-17495");
+    }
+
+    @Test
+    void showsAndExplainsTheFindingsNotApplicableToThePlatform() {
+        final SbomComponent moment = component("b", "", "moment", "2.30.1");
+        final VulnerabilityRecord vulnerability = new VulnerabilityRecord("CVE-2026-17495",
+                SourceRef.redHat("CVE-2026-17495"))
+                .addAffected(new AffectedComponent("b", "2.30.1"))
+                .analysis(new Analysis(AnalysisState.NOT_AFFECTED, Justification.REQUIRES_ENVIRONMENT, "detail"))
+                .notApplicable("on Jakarta EE 11, rule security-manager: requires the Security Manager");
+        final ScanResult result = new ScanResult(10, 0, List.of(vulnerability), List.of(moment));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        assertThat(lines.get(0)).endsWith("ANALYSIS");
+        assertThat(lines.get(2)).contains("CVE-2026-17495").endsWith("not_affected");
+        assertThat(lines).anyMatch(l -> l.startsWith("Not applicable, kept in the report (on Jakarta EE 11, rule "
+                + "security-manager: requires the Security Manager): CVE-2026-17495"));
     }
 
     @Test
