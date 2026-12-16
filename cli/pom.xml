@@ -25,6 +25,10 @@
             <groupId>org.wildfly.tools</groupId>
             <artifactId>wildfly-antenna-manifest</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.wildfly.tools</groupId>
+            <artifactId>wildfly-antenna-deployment-modules</artifactId>
+        </dependency>
         <!-- Maven Resolver logs with SLF4J: discard it, the CLI has its own output -->
         <dependency>
             <groupId>org.slf4j</groupId>

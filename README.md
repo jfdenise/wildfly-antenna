@@ -229,6 +229,7 @@ Use `--no-cache`, or a smaller `--cache-max-age`, to see a vulnerability publish
 - [JVM vulnerabilities](docs/jvm.md)
 - [Manifest and vulnerability diffing](docs/manifest-diff.md)
 - [Jakarta EE platform detection](docs/jakartaee-platform.md)
+- [Application reachability](docs/application-reachability.md) (proposal, not implemented)
 - [CPE mapping tool](docs/cpe-mapping-tool.md)
 - [Architecture](docs/architecture.md)
 

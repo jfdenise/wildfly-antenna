@@ -123,6 +123,77 @@ class MainTest {
     }
 
     @Test
+    void managementUrlCannotBeUsedWithManifests() {
+        assertThat(scanError("--manifest", "org.wildfly.channels:wildfly:42.0.1.Final", "--management-url"))
+                .contains("--management-url cannot be used with --manifest");
+    }
+
+    @Test
+    void managementUrlWithoutValueDoesNotSwallowTheInput() throws IOException {
+        // As the value is optional, "--management-url DIR" would take the directory for the URL
+        final String err = scanError("--management-url", dir.toString());
+        assertThat(err).contains("took " + dir + " as its value").contains("--management-url=URL");
+    }
+
+    @Test
+    void managementUrlRefusesHttpForAnotherHostBeforeScanning() throws IOException {
+        final Path sbom = Files.writeString(dir.resolve("sbom.cdx.json"), "{}");
+        assertThat(scanError(sbom.toString(), "--management-url=http://server.example.org:9990", "--no-cache"))
+                .contains("http is only accepted for a loopback address");
+    }
+
+    @Test
+    void managementUrlFailsWhenNoServerAnswers() throws IOException {
+        // Port 9 (discard) is closed on any machine that runs the tests
+        final Path sbom = Files.writeString(dir.resolve("sbom.cdx.json"), "{}");
+        assertThat(scanError(sbom.toString(), "--management-url=http://127.0.0.1:9", "--no-cache", "--timeout", "5"))
+                .contains("Cannot reach the management interface at http://127.0.0.1:9");
+    }
+
+    @Test
+    void anEmptyManagementUrlMeansTheDefault() throws IOException {
+        // "--management-url=" gives an empty value, it must be reported and used as the default, not as an empty URL
+        try (java.net.Socket probe = new java.net.Socket()) {
+            probe.connect(new java.net.InetSocketAddress("127.0.0.1", 9990), 500);
+            org.junit.jupiter.api.Assumptions.abort("A server answers on the default management port");
+        } catch (IOException expected) {
+            // nothing listens, as needed
+        }
+        final Path sbom = Files.writeString(dir.resolve("sbom.cdx.json"), "{}");
+        assertThat(scanError(sbom.toString(), "--management-url=", "--no-cache", "--timeout", "5"))
+                .contains("Cannot reach the management interface at http://localhost:9990");
+    }
+
+    @Test
+    void diffDoesNotAcceptManagementUrl() {
+        final ByteArrayOutputStream err = new ByteArrayOutputStream();
+        final PrintStream originalErr = System.err;
+        try {
+            System.setErr(new PrintStream(err));
+            // A usage error is exit code 2 for picocli
+            assertThat(new CommandLine(new Main()).execute("diff", "--baseline", "a:b:1", "--target", "a:b:2",
+                    "--management-url")).isEqualTo(2);
+            assertThat(err.toString(StandardCharsets.UTF_8)).contains("Unknown option");
+        } finally {
+            System.setErr(originalErr);
+        }
+    }
+
+    @Test
+    void helpDescribesTheManagementUrlOption() {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        final PrintStream originalOut = System.out;
+        try {
+            System.setOut(new PrintStream(out));
+            assertThat(new CommandLine(new Main()).execute("--help")).isZero();
+            assertThat(out.toString(StandardCharsets.UTF_8)).contains("--management-url[=URL]")
+                    .contains("WILDFLY_ANTENNA_USER");
+        } finally {
+            System.setOut(originalOut);
+        }
+    }
+
+    @Test
     void helpDescribesTheEnrichedSbomOption() {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         final PrintStream originalOut = System.out;

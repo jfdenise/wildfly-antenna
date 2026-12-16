@@ -42,11 +42,13 @@
         <version.org.junit.jupiter>6.1.3</version.org.junit.jupiter>
         <version.org.slf4j>2.0.17</version.org.slf4j>
         <version.org.wildfly.channel>1.4.0.Final</version.org.wildfly.channel>
+        <version.org.wildfly.core>34.0.1.Final</version.org.wildfly.core>
     </properties>
 
     <modules>
         <module>core</module>
         <module>manifest</module>
+        <module>deployment-modules</module>
         <module>cli</module>
         <module>tools/cpe-mapping</module>
     </modules>
@@ -77,6 +79,16 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>wildfly-antenna-manifest</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>wildfly-antenna-deployment-modules</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.wildfly.core</groupId>
+                <artifactId>wildfly-controller-client</artifactId>
+                <version>${version.org.wildfly.core}</version>
             </dependency>
             <dependency>
                 <groupId>org.wildfly.channel</groupId>

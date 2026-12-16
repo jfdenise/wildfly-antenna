@@ -20,6 +20,7 @@ is) follows from it.
 wildfly-antenna (parent, org.wildfly.tools)
 ├── core      the library: everything below
 ├── manifest  scans WildFly channel manifests (needs Maven, see below)
+├── deployment-modules  asks a running server which modules its deployments depend on (needs the WildFly controller client, see below)
 └── cli       picocli command line, shaded into one executable jar
 ```
 
@@ -57,6 +58,24 @@ Maven resolution (`channel-core`, `maven-resolver`, `maven-resolver-supplier`), 
 
 Nothing is written: no SBOM, only the `ScanResult` rendered as the findings table. A manifest lists the versions of the
 artifacts WildFly uses, so the scan uses OSV.dev and the WildFly suppressions.
+
+### Module `deployment-modules` (`org.wildfly.cve.scanner.deployment`)
+
+Retrieves, from a **running standalone server**, the modules each deployment depends on, the first phase of
+[application-reachability.md](application-reachability.md). It is a module of its own because it depends on the WildFly
+controller client (and through it on JBoss Remoting, XNIO and Elytron), which `core` must not. The `cli` module uses it
+for `--management-url`, see [cli.md](cli.md#deployment-modules).
+
+| Class | Responsibility |
+|---|---|
+| `ManagementConnection` | Validates the management URL (`http` for a loopback address only, `https` for any host, no credentials in the URL, any path ignored) and connects like the WildFly CLI, with the controller client over `remote+http` or `remote+https`. On the same host no credentials are needed (`JBOSS-LOCAL-USER`); otherwise a user and a password are given by the caller, never read here. `https` uses the default TLS context, the verification cannot be disabled. |
+| `ManagementExecutor` | Executes an operation, the seam that lets the collector be tested without a server. |
+| `ModuleCollector` | Reads the server (it must be a standalone server in normal mode), lists the deployments, and for each one runs `list-modules(verbose=true)` for the deployment and its sub-deployments as one composite operation. A deployment that is not enabled, or that has no answer, is reported as **not collected**, which is not the same as "no dependency". |
+| `ModuleCollection`, `DeploymentModules`, `ModuleDependency`, `ServerInfo` | The result: for each deployment (and sub-deployment) the dependencies as `name:slot` with their group (system, local, user) and flags. |
+| `ServerCheck` | Compares the server with the SBOM (version, and for an installation the deployments of the disk), and returns warnings, never errors. |
+| `ModulesReport` | The lines printed by the CLI, one by deployment, the modules after them when verbose. |
+
+Everything it does on the server is a read.
 
 ## Scan pipeline
 

@@ -13,9 +13,17 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 import org.wildfly.cve.scanner.ScanLog;
+import org.wildfly.cve.scanner.deployment.ManagementConnection;
+import org.wildfly.cve.scanner.deployment.ManagementException;
+import org.wildfly.cve.scanner.deployment.ModuleCollection;
+import org.wildfly.cve.scanner.deployment.ModuleCollector;
+import org.wildfly.cve.scanner.deployment.ModulesReport;
+import org.wildfly.cve.scanner.deployment.ServerCheck;
 import org.wildfly.cve.scanner.engine.CveScanner;
 import org.wildfly.cve.scanner.engine.ScanOptions;
 import org.wildfly.cve.scanner.engine.ScanResult;
@@ -72,6 +80,15 @@ public final class Main implements Callable<Integer> {
             description = "The file to write the enriched SBOM to. Implies --enriched-sbom.")
     private Path output;
 
+    @Option(names = "--management-url", paramLabel = "URL", arity = "0..1", fallbackValue = ManagementConnection.DEFAULT_URL,
+            description = "Asks the running server at this management URL which modules each of its deployments depends on, "
+                    + "and displays them. Without a value, " + ManagementConnection.DEFAULT_URL + " is used. The server must "
+                    + "answer, otherwise the scan fails. Needs no credentials on the host of the server; for another host "
+                    + "set WILDFLY_ANTENNA_USER and WILDFLY_ANTENNA_PASSWORD. http is only accepted for a loopback address, "
+                    + "use https otherwise. Give it after the SBOM, or as --management-url=URL, as the value is optional. "
+                    + "Not used with --manifest.")
+    private String managementUrl;
+
     @Mixin
     private ScanOptionsMixin scanOptions = new ScanOptionsMixin();
 
@@ -82,12 +99,25 @@ public final class Main implements Callable<Integer> {
     @Override
     public Integer call() throws IOException {
         final boolean scanManifests = manifests != null && !manifests.isEmpty();
+        if (managementUrl != null && managementUrl.isBlank()) {
+            // --management-url= gives an empty value, which means the default as no value does
+            managementUrl = ManagementConnection.DEFAULT_URL;
+        }
+        if (input == null && managementUrl != null && !managementUrl.contains("://")) {
+            System.err.println("Error: --management-url took " + managementUrl + " as its value, give the SBOM first, or "
+                    + "write --management-url=URL");
+            return 1;
+        }
         if (scanManifests == (input != null)) {
             System.err.println("Error: specify either an SBOM, an installation or a bootable JAR to scan, or --manifest");
             return 1;
         }
         if (scanManifests && (output != null || enrichedSbom)) {
             System.err.println("Error: --output and --enriched-sbom cannot be used with --manifest, no SBOM is written");
+            return 1;
+        }
+        if (scanManifests && managementUrl != null) {
+            System.err.println("Error: --management-url cannot be used with --manifest, a manifest is not a server");
             return 1;
         }
         final ConsoleLog log = new ConsoleLog(System.err, scanOptions.verbose, color());
@@ -125,6 +155,14 @@ public final class Main implements Callable<Integer> {
             System.err.println("Error: " + e.getMessage());
             return 1;
         }
+        // Asked first: a server that does not answer fails the scan at once, before the lookups and any file is written
+        final ModuleCollection modules;
+        try {
+            modules = managementUrl == null ? null : collectModules(log);
+        } catch (ManagementException e) {
+            System.err.println("Error: " + e.getMessage());
+            return 1;
+        }
         final ScanResult result;
         try {
             final CveScanner scanner = CveScanner.create(options);
@@ -141,11 +179,64 @@ public final class Main implements Callable<Integer> {
                     + String.join(", ", result.deployments()) + ")");
         }
         System.err.println(scanOptions.jvmLine(options));
+        if (modules != null) {
+            printModules(modules, result, log);
+        }
         if (writeSbom) {
             System.err.println("Enriched SBOM written to " + target);
         }
         FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
         return 0;
+    }
+
+    /**
+     * Asks the running server which modules its deployments depend on.
+     *
+     * @throws ManagementException if the URL is invalid, or the server does not answer
+     */
+    private ModuleCollection collectModules(final ScanLog log) {
+        quietManagementLibraries();
+        final String user = System.getenv("WILDFLY_ANTENNA_USER");
+        final String password = System.getenv("WILDFLY_ANTENNA_PASSWORD");
+        try (ManagementConnection connection = ManagementConnection.connect(managementUrl, user,
+                password == null ? null : password.toCharArray(), scanOptions.timeoutSeconds)) {
+            try {
+                return new ModuleCollector(connection, log).collect();
+            } catch (ManagementException e) {
+                // Whether it is the authentication that failed is not told apart. Only https can be another host (http is
+                // loopback only, where no credentials are needed), so only then say what could fix it
+                throw user == null && "https".equals(connection.uri().getScheme())
+                        ? new ManagementException(e.getMessage()
+                        + " (if the server requires authentication, set WILDFLY_ANTENNA_USER and "
+                        + "WILDFLY_ANTENNA_PASSWORD)", e)
+                        : e;
+            }
+        }
+    }
+
+    private void printModules(final ModuleCollection modules, final ScanResult result, final ScanLog log) {
+        // Only an installation tells what is on the disk, an SBOM or a bootable JAR do not tell the deployments of the server
+        final List<String> onDisk = Files.isDirectory(input) ? result.deployments() : null;
+        ServerCheck.compare(sbomVersion(), onDisk, modules).forEach(log::warn);
+        ModulesReport.lines(modules, scanOptions.verbose).forEach(System.err::println);
+    }
+
+    /**
+     * @return the version of the main component of the scanned SBOM, {@code null} if it has none
+     */
+    private String sbomVersion() {
+        final org.cyclonedx.model.Metadata metadata = SbomReader.read(input).bom().getMetadata();
+        return metadata == null || metadata.getComponent() == null ? null : metadata.getComponent().getVersion();
+    }
+
+    /**
+     * The libraries of the management client log what they are at {@code INFO} with {@code java.util.logging}, which
+     * is noise for a command line tool: only the warnings are kept.
+     */
+    private static void quietManagementLibraries() {
+        for (String name : new String[] { "org.jboss", "org.xnio", "org.wildfly" }) {
+            Logger.getLogger(name).setLevel(Level.WARNING);
+        }
     }
 
     /**

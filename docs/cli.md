@@ -52,6 +52,7 @@ used with it.
 | Option | Default | Description |
 |---|---|---|
 | `--manifest GA[V]` | | Scan the streams of a channel manifest, for example `org.wildfly.channels:wildfly:42.0.1.Final`. Without version, the latest final one. Repeatable or comma separated. Replaces the SBOM argument. |
+| `--management-url[=URL]` | off, `http://localhost:9990` without value | Ask the **running server** which modules each of its deployments depends on, and print them. See [Deployment modules](#deployment-modules). Write the value as `--management-url=URL`, or give the SBOM first, as the value is optional. Not with `--manifest`, not for `diff`. |
 | `--enriched-sbom` | off | Write the SBOM enriched with the vulnerabilities found, to the default file of [Output](#output). Not with `--manifest`. |
 | `-o`, `--output FILE` | see [Output](#output) | The file to write the enriched SBOM to. Implies `--enriched-sbom`. Not with `--manifest`. |
 | `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. |
@@ -77,6 +78,7 @@ Environment variable:
 | Variable | Description |
 |---|---|
 | `NVD_API_KEY` | NVD API key. Used by `--nvd-fallback` only. Reduces the delay between NVD requests from 6.5 s to 0.7 s. It cannot be passed as an option. |
+| `WILDFLY_ANTENNA_USER`, `WILDFLY_ANTENNA_PASSWORD` | The management user and its password. Used by `--management-url` only, and only when the server does not accept the local user (another host). Neither can be passed as an option, and the URL cannot contain them. |
 
 ## Examples
 
@@ -219,6 +221,40 @@ column, and a last line names the rule and the CVEs. A vulnerability that alread
 rule is appended to its detail, and the column says `<state>,not_applicable(<rule>)`, for example `in_triage,not_applicable(security-manager)`.
 See [Jakarta EE platform detection](jakartaee-platform.md).
 
+### Deployment modules
+
+With `--management-url`, the scan asks a **running** server which modules each deployment depends on (the
+`list-modules` operation of a deployment), and prints one line by deployment after the JVM:
+
+```
+Deployment Modules:
+  helloworld.war   86 modules  (system 86, local 0, user 0)
+  kitchensink.war  100 modules  (system 99, local 0, user 1)
+  batch.jar        not collected: not enabled
+```
+
+A deployment that is not enabled has no answer and is listed as **not collected**, which is not "no dependency". The
+modules are not yet related to the components of the SBOM, the findings table does not change (see
+[application reachability](application-reachability.md)). With `-v` the modules follow, grouped as the server groups
+them, with their `export` and `optional` flags.
+
+The management interface is asked as the WildFly CLI does. On the **same host** no credentials are needed, the server
+accepts the local user. For a server on another host use `https` and set `WILDFLY_ANTENNA_USER` and
+`WILDFLY_ANTENNA_PASSWORD`. `http` is refused for any address that is not a loopback one, the certificate of an `https`
+server is verified with the trust store of the JVM and this cannot be disabled, and a path (`/management`) in the URL is
+ignored.
+
+The option is never silently skipped: if the server does not answer, or is not a standalone server in normal mode, the
+scan fails with exit code 1 **before** anything is looked up or written. A server that is not the one of the SBOM (another
+version, or other deployments than the ones of an installation) is a warning, as the modules would then be matched to the
+wrong components. Nothing is changed on the server, and nothing is cached.
+
+```bash
+wildfly-antenna /opt/wildfly --management-url
+wildfly-antenna server-bootable.jar --management-url=http://localhost:19990
+wildfly-antenna sbom.cdx.json --management-url=https://server.example.org:9993
+```
+
 ### Findings table
 
 ```
@@ -266,7 +302,7 @@ severity. There is no color when the output is redirected to a file or a pipe, o
 | Code | Meaning |
 |---|---|
 | 0 | The scan completed. Vulnerabilities found do not change the exit code. |
-| 1 | Invalid input: the file or directory is missing, has no SBOM, or is not a valid CycloneDX document. Also an unreadable file. |
+| 1 | Invalid input: the file or directory is missing, has no SBOM, or is not a valid CycloneDX document. Also an unreadable file. With `--management-url`, an invalid URL, or a server that does not answer. |
 
 ## Cache
 
@@ -296,3 +332,6 @@ The first scan of a distribution makes many requests. Later scans are served fro
 | A new CVE is not reported | The OSV answer is cached for 24 hours. Run with `--no-cache` or a smaller `--cache-max-age`. |
 | Warnings about an unreachable service | The scan continues with the cached copy, or without that source. Use `-v` to see which. |
 | The scan with `--nvd-fallback` seems stuck | NVD is rate limited. Set `NVD_API_KEY`, or wait. |
+| "--management-url took ... as its value" | The value of the option is optional, so `--management-url /opt/wildfly` reads the path as the URL. Give the SBOM first, or write `--management-url=URL`. |
+| "Cannot reach the management interface" | The server is not running at that URL, or does not accept the connection. Check the port (`9990` by default, `9993` for `https`). |
+| "http is only accepted for a loopback address" | Use `https` for a server on another host, so the credentials and the answers are not sent in clear text. |
