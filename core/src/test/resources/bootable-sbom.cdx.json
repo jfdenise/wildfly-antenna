@@ -1,0 +1,88 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:maven/org.acme/app-bootable@1.0.0",
+      "group": "org.acme",
+      "name": "app-bootable",
+      "version": "1.0.0",
+      "purl": "pkg:maven/org.acme/app-bootable@1.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.acme/server-lib@2.0.0",
+      "group": "com.acme",
+      "name": "server-lib",
+      "version": "2.0.0",
+      "purl": "pkg:maven/com.acme/server-lib@2.0.0",
+      "components": [
+        {
+          "type": "library",
+          "bom-ref": "pkg:maven/com.acme/shaded@1.0#2",
+          "group": "com.acme",
+          "name": "shaded",
+          "version": "1.0",
+          "purl": "pkg:maven/com.acme/shaded@1.0"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:maven/org.acme/shop@3.0.0?type=war",
+      "group": "org.acme",
+      "name": "shop",
+      "version": "3.0.0",
+      "purl": "pkg:maven/org.acme/shop@3.0.0?type=war",
+      "components": [
+        {
+          "type": "library",
+          "bom-ref": "pkg:maven/org.apache.commons/commons-text@1.9",
+          "group": "org.apache.commons",
+          "name": "commons-text",
+          "version": "1.9",
+          "purl": "pkg:maven/org.apache.commons/commons-text@1.9"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.acme/packaged-lib@1.5.0",
+      "group": "com.acme",
+      "name": "packaged-lib",
+      "version": "1.5.0",
+      "purl": "pkg:maven/com.acme/packaged-lib@1.5.0"
+    },
+    {
+      "type": "framework",
+      "bom-ref": "pkg:generic/wildfly@41.0.1.final",
+      "publisher": "WildFly",
+      "name": "WildFly",
+      "version": "41.0.1.Final",
+      "scope": "excluded",
+      "purl": "pkg:generic/wildfly@41.0.1.final"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:generic/wildfly@41.0.1.final",
+      "dependsOn": [],
+      "provides": [
+        "pkg:maven/com.acme/server-lib@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:maven/org.acme/app-bootable@1.0.0",
+      "dependsOn": [
+        "pkg:generic/wildfly@41.0.1.final",
+        "pkg:maven/com.acme/server-lib@2.0.0",
+        "pkg:maven/org.acme/shop@3.0.0?type=war",
+        "pkg:maven/com.acme/packaged-lib@1.5.0"
+      ]
+    }
+  ]
+}

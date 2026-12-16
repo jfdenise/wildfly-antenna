@@ -15,6 +15,7 @@ import org.wildfly.cve.scanner.model.Advisory;
 import org.wildfly.cve.scanner.model.AffectedComponent;
 import org.wildfly.cve.scanner.model.Cvss3;
 import org.wildfly.cve.scanner.model.Ecosystem;
+import org.wildfly.cve.scanner.model.Owner;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.ScoringMethod;
 import org.wildfly.cve.scanner.model.SeverityRating;
@@ -91,7 +92,8 @@ public final class JvmScanner {
 
     static SbomComponent component(final JvmSpec spec) {
         final String purl = "pkg:generic/" + spec.vendor().id() + "/openjdk@" + spec.version();
-        return new SbomComponent(purl, "jvm", spec.vendor().id(), spec.version(), purl, "", Ecosystem.OTHER, "");
+        return new SbomComponent(purl, "jvm", spec.vendor().id(), spec.version(), purl, "", Ecosystem.OTHER, "", "",
+                Owner.runtime());
     }
 
     private static VulnerabilityRecord record(final TemurinVdr.Vulnerability vulnerability, final SbomComponent jvm,

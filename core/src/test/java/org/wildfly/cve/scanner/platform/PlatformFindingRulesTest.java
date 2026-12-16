@@ -53,6 +53,7 @@ class PlatformFindingRulesTest {
         assertThat(vulnerability.analysis().justification()).isEqualTo(Justification.REQUIRES_ENVIRONMENT);
         assertThat(vulnerability.analysis().detail()).contains("Jakarta EE 11", "security-manager");
         assertThat(vulnerability.notApplicable()).contains("Jakarta EE 11", "security-manager");
+        assertThat(vulnerability.notApplicableRule()).isEqualTo("security-manager");
     }
 
     @Test

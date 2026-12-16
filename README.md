@@ -6,6 +6,11 @@
 that matter for it:
 
 - **Scans a provisioned server**, from the CycloneDX SBOM that WildFly generates during provisioning.
+- **Separates server and application findings**: each vulnerable library is reported as shipped by the server (fixed
+  by updating the server) or by an application (fixed by upgrading the library and rebuilding the application). It
+  scans the applications deployed in an installation (`standalone/deployments` and the content repository) and the
+  one packaged in a bootable JAR, and lists the deployments it scanned. See
+  [Server and application](#server-and-application).
 - **Scans the JVM the server runs on** (any build of OpenJDK, and the Red Hat build of OpenJDK), by default the JVM that runs
   the scanner, or the one given with `--jvm`. See [JVM vulnerabilities](docs/jvm.md).
 - **Supports the specifics of the Jakarta EE specifications**: it detects the Jakarta EE platform of a server and
@@ -41,8 +46,8 @@ Requires Java 17 or later and Maven.
    java -jar cli/target/wildfly-antenna.jar /opt/wildfly
    ```
 
-   The findings are printed as a table, with a summary by severity. The enriched SBOM is written in the current
-   directory, as `sbom.enriched.cdx.json`. Nothing is written inside the installation.
+   The findings are printed as a table, with a summary by severity. Nothing is written. With `--enriched-sbom`, the
+   enriched SBOM is written in the current directory, as `sbom.enriched.cdx.json` (never inside the installation).
 
    The JVM running the scanner is scanned too. If the server runs on another JVM, say which one with
    `--jvm temurin:21.0.7` (or skip it with `--no-jvm`).
@@ -57,17 +62,33 @@ the SBOM where WildFly puts it, it knows the shaded JARs that WildFly provisions
 the WildFly team, and it can scan the versions a channel manifest manages before any server is built.
 
 **An actual provisioned server.** Give it the server as you have it; it locates the SBOM itself. The findings are printed
-as a table, and the CycloneDX SBOM of the server is also written, enriched with them.
+as a table, and with `--enriched-sbom` the CycloneDX SBOM of the server is also written, enriched with them.
 
 | Input | What it does |
 |---|---|
 | SBOM file (`sbom.cdx.json`) | Reads it. |
 | Compressed SBOM (`sbom.cdx.json.gz`) | Detected by its content, not only its name. |
-| Installation directory | Reads the `sbom.cdx.json` (or `.gz`) at the root of the server. |
+| Installation directory | Reads the `sbom.cdx.json` (or `.gz`) at the root of the server, and scans its [deployments](#deployments-of-an-installation). |
 | Bootable JAR | Reads the SBOM embedded in `META-INF/sbom/`. |
 
 This is the content of a real server: its modules, the artifacts shaded in other artifacts, the npm packages of the
 console. It is the scan to run on what you ship.
+
+### Deployments of an installation
+
+When the input is an installation, the applications deployed in it are scanned too, in `standalone/deployments` (WAR,
+EAR, JAR, RAR, SAR, packed or exploded) and in the content repository `standalone/data/content`, where the management
+operations store them. The names of the latter come from the `standalone*.xml` files of `standalone/configuration`.
+
+No complete SBOM is produced, and no Maven repository is needed: only what looking for vulnerabilities requires. The
+libraries of a deployment, the ones nested in `WEB-INF/lib` or in the modules of an EAR included, are identified by the
+`META-INF/maven/<groupId>/<artifactId>/pom.properties` that Maven puts in the jars it builds, and the libraries a jar
+shades are listed under it. Archives are read in a stream, nothing is extracted.
+
+The libraries are owned by the deployment, so the findings tell that they are fixed by upgrading them in the application
+rather than by updating the server, and the enriched SBOM contains them, nested in an `application` component. A jar
+without such a descriptor cannot be identified: it is reported by a warning and its vulnerabilities are not looked up.
+Only standalone installations are scanned, not domain mode, and not a manifest or a bootable JAR.
 
 **A potential server: a channel manifest.** A WildFly channel manifest is not an SBOM. It is the list of the Maven
 artifacts, with their versions, that WildFly manages: the content a server can have. Give it the Maven coordinates of
@@ -142,6 +163,35 @@ bootstrap                      3.4.1        org.jboss.hal:hal-console CVE-2026-X
 Upgrading the top level library does not fix the shaded copy: both rows must be addressed, by rebuilding the component
 that embeds it. The `SHADED IN` column appears only when a vulnerable component is nested. See the
 [findings table](docs/cli.md#findings-table) and the [specification](docs/specification.md#shaded-components).
+
+## Server and application
+
+A vulnerable server component is fixed by updating the server, a vulnerable library of an application by upgrading it
+and rebuilding. Who ships what depends on the input:
+
+| Input | Owners |
+|---|---|
+| Bootable JAR | The SBOM tells: the components the server framework `provides` belong to the server, the deployments (`application` components) and the other components packaged with the server belong to the application. |
+| Installation with deployments | The libraries of each deployment found in `standalone/deployments` and in the content repository belong to that deployment, see [Deployments of an installation](#deployments-of-an-installation). The SBOM of the server does not say who ships its own components, they have no owner (`-`). |
+| Installation without deployments, SBOM of a server alone, manifest | No application, no `OWNER` column. |
+
+Whatever the input, the deployments are listed on the `Deployments:` line of the summary.
+
+When there is an application, `wildfly-antenna` adds an `OWNER` column, lists the application first, and ends with a
+line by owner saying how its findings are fixed (illustrative output):
+
+```
+COMPONENT                        VERSION  SHADED IN                           OWNER        CVE             SEVERITY  FIXED IN
+org.apache.commons:commons-text  1.9      org.wildfly.quickstarts:kitchensink application  CVE-2022-42889  critical  1.10.0
+io.undertow:undertow-core        2.4.3    -                                   server       CVE-2026-XXXXX  medium    -
+
+Application (org.wildfly.quickstarts:kitchensink): 1 package, 1 vulnerability, 1 with a fixed version; fixed by upgrading these dependencies in the application.
+Server (WildFly 41.0.1.Final): 1 package, 1 vulnerability, 0 with a fixed version; fixed by updating the server.
+```
+
+The WildFly triage suppressions only describe the server: they are never applied to the libraries of an application. The
+enriched SBOM records the owner of each vulnerable component and a recommendation by vulnerability. See the
+[specification](docs/specification.md#25-ownership-server-and-application).
 
 ## Data caching
 

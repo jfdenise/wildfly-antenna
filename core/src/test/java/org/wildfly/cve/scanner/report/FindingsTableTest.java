@@ -16,6 +16,7 @@ import org.wildfly.cve.scanner.model.AnalysisState;
 import org.wildfly.cve.scanner.model.AffectedComponent;
 import org.wildfly.cve.scanner.model.Ecosystem;
 import org.wildfly.cve.scanner.model.Justification;
+import org.wildfly.cve.scanner.model.Owner;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.ScoringMethod;
 import org.wildfly.cve.scanner.model.Severity;
@@ -108,8 +109,43 @@ class FindingsTableTest {
 
         assertThat(lines.get(0)).endsWith("ANALYSIS");
         assertThat(lines.get(2)).contains("CVE-2026-17495").endsWith("not_affected");
-        assertThat(lines).anyMatch(l -> l.startsWith("Not applicable, kept in the report (on Jakarta EE 11, rule "
-                + "security-manager: requires the Security Manager): CVE-2026-17495"));
+        assertThat(lines).contains("CVE-2026-17495: not applicable, on Jakarta EE 11, rule security-manager: "
+                + "requires the Security Manager");
+    }
+
+    @Test
+    void theAnalysisNamesTheRuleAfterTheStateOfAnAnalysisThatSaysSomethingElse() {
+        final SbomComponent vfs = component("v", "org.jboss", "jboss-vfs", "3.3.2.Final");
+        final VulnerabilityRecord vulnerability = new VulnerabilityRecord("CVE-2026-147584",
+                SourceRef.redHat("CVE-2026-147584"))
+                .addAffected(new AffectedComponent("v", "3.3.2.Final"))
+                .analysis(new Analysis(AnalysisState.IN_TRIAGE, null, "VEX detail"))
+                .notApplicable("on Java 25, rule security-manager: requires the Security Manager")
+                .notApplicableRule("security-manager");
+        final ScanResult result = new ScanResult(10, 0, List.of(vulnerability), List.of(vfs));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        assertThat(lines.get(2)).contains("CVE-2026-147584")
+                .endsWith("in_triage,not_applicable(security-manager)");
+    }
+
+    @Test
+    void listsTheVulnerabilitiesNotApplicableByReason() {
+        final SbomComponent vfs = component("v", "org.jboss", "jboss-vfs", "3.3.2.Final");
+        final String reason = "on Java 25, rule security-manager: requires the Security Manager";
+        final VulnerabilityRecord second = new VulnerabilityRecord("CVE-2026-2", SourceRef.redHat("CVE-2026-2"))
+                .addAffected(new AffectedComponent("v", "3.3.2.Final")).notApplicable(reason);
+        final VulnerabilityRecord first = new VulnerabilityRecord("CVE-2026-1", SourceRef.redHat("CVE-2026-1"))
+                .addAffected(new AffectedComponent("v", "3.3.2.Final")).notApplicable(reason);
+        final VulnerabilityRecord other = new VulnerabilityRecord("CVE-2026-3", SourceRef.redHat("CVE-2026-3"))
+                .addAffected(new AffectedComponent("v", "3.3.2.Final")).notApplicable("on Jakarta EE 11, rule x: y");
+        final ScanResult result = new ScanResult(10, 0, List.of(second, first, other), List.of(vfs));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        assertThat(lines).contains("CVE-2026-1, CVE-2026-2: not applicable, " + reason,
+                "CVE-2026-3: not applicable, on Jakarta EE 11, rule x: y");
     }
 
     @Test
@@ -238,5 +274,91 @@ class FindingsTableTest {
                     ScoringMethod.CVSS_V3, null));
         }
         return vulnerability;
+    }
+
+    private static SbomComponent owned(final String ref, final String group, final String name, final String version,
+            final String shadedIn, final Owner owner) {
+        return new SbomComponent(ref, group, name, version, "", "", Ecosystem.MAVEN, "", shadedIn, owner);
+    }
+
+    private static VulnerabilityRecord vulnerability(final String id, final String ref, final String version,
+            final String fixed) {
+        return new VulnerabilityRecord(id, SourceRef.redHat(id))
+                .addRating(new SeverityRating(new SourceRef(SourceRef.OSV, ""), 7.5, Severity.HIGH, ScoringMethod.CVSS_V3,
+                        null))
+                .addAffected(new AffectedComponent(ref, version, fixed));
+    }
+
+    @Test
+    void addsAnOwnerColumnWhenTheSbomHasAnApplication() {
+        final Owner server = Owner.server("WildFly 41.0.1.Final");
+        final Owner application = Owner.application("org.acme:shop");
+        final SbomComponent undertow = owned("u", "io.undertow", "undertow-core", "2.4.3.Final", "", server);
+        final SbomComponent text = owned("t", "org.apache.commons", "commons-text", "1.9", "org.acme:shop", application);
+        final ScanResult result = new ScanResult(10, 0,
+                List.of(vulnerability("CVE-1", "u", "2.4.3.Final", null),
+                        vulnerability("CVE-2", "t", "1.9", "1.10.0")),
+                List.of(undertow, text), null, List.of(undertow, text));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        // A single table, the application first: it is the part the user can act on
+        assertThat(lines.get(0)).startsWith("COMPONENT").contains("SHADED IN", "OWNER", "CVE");
+        assertThat(lines.get(2)).startsWith("org.apache.commons:commons-text").contains("application", "CVE-2");
+        assertThat(lines.get(3)).startsWith("io.undertow:undertow-core").contains("server", "CVE-1");
+        // The deployment the library is shaded in is still shown
+        assertThat(lines.get(2)).contains("org.acme:shop");
+        assertThat(lines.get(2).indexOf("application")).isEqualTo(lines.get(3).indexOf("server"));
+        // A line by owner follows the summary, with how its findings are fixed
+        assertThat(lines).contains(
+                "Application (org.acme:shop): 1 package, 1 vulnerability, 1 with a fixed version; fixed by upgrading "
+                        + "these dependencies in the application.",
+                "Server (WildFly 41.0.1.Final): 1 package, 1 vulnerability, 0 with a fixed version; fixed by updating "
+                        + "the server.");
+    }
+
+    @Test
+    void theSameComponentOfTwoOwnersIsTwoFindings() {
+        final SbomComponent inServer = owned("g", "com.google.guava", "guava", "33.0.0-jre", "",
+                Owner.server("WildFly 41.0.1.Final"));
+        final SbomComponent inApplication = owned("g#2", "com.google.guava", "guava", "33.0.0-jre", "",
+                Owner.application("org.acme:shop"));
+        final VulnerabilityRecord vulnerability = vulnerability("CVE-1", "g", "33.0.0-jre", "33.7.2")
+                .addAffected(new AffectedComponent("g#2", "33.0.0-jre", "33.7.2"));
+        final ScanResult result = new ScanResult(10, 0, List.of(vulnerability), List.of(inServer, inApplication), null,
+                List.of(inServer, inApplication));
+
+        assertThat(FindingsTable.lines(result).stream().filter(l -> l.startsWith("com.google.guava:guava"))).hasSize(2);
+    }
+
+    @Test
+    void hasNoOwnerColumnForAServer() {
+        final Owner server = Owner.server("WildFly 41.0.1.Final");
+        final SbomComponent undertow = owned("u", "io.undertow", "undertow-core", "2.4.3.Final", "", server);
+        final ScanResult result = new ScanResult(10, 0, List.of(vulnerability("CVE-1", "u", "2.4.3.Final", null)),
+                List.of(undertow), null, List.of(undertow));
+
+        final List<String> lines = FindingsTable.lines(result);
+
+        assertThat(lines.get(0)).startsWith("COMPONENT").doesNotContain("OWNER");
+        assertThat(lines).noneMatch(l -> l.startsWith("Server (") || l.startsWith("Application ("));
+    }
+
+    @Test
+    void theShadedInColumnKeepsTheEndOfTheName() {
+        final Owner server = Owner.server("WildFly 41.0.1.Final");
+        final SbomComponent top = owned("u", "io.undertow", "undertow-core", "2.4.3.Final", "", server);
+        final SbomComponent shaded = owned("u#2", "io.undertow", "undertow-core", "2.4.3.Final",
+                "org.wildfly.quickstarts:kitchensink-client-with-a-long-name", server);
+        final ScanResult result = new ScanResult(10, 0, List.of(vulnerability("CVE-1", "u", "2.4.3.Final", null)
+                .addAffected(new AffectedComponent("u#2", "2.4.3.Final"))), List.of(top, shaded), null,
+                List.of(top, shaded));
+
+        final List<String> lines = FindingsTable.lines(result, 90);
+
+        assertThat(lines.get(0)).contains("SHADED IN");
+        // The end of the name is kept, with the ellipsis at the beginning
+        assertThat(lines).anyMatch(l -> l.matches(".* \\.\\.\\.[^ ]*-with-a-long-name .*"));
+        assertThat(lines).noneMatch(l -> l.contains("org.wildfly.quickstarts:kitc..."));
     }
 }

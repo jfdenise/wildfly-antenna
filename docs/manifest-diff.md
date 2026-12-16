@@ -89,6 +89,15 @@ the `SHADED IN` column tells that the SBOM copy is bundled in another artifact, 
 rebuilt. When the manifest has no stream for the artifact, the version is `not in manifest`, and a note under the table
 explains it. The `SHADED IN` column tells where the copy is.
 
+When the SBOM has an application (a deployment of a bootable JAR, see [Server and application](../README.md)), the
+`OWNER` column tells who ships the component, `server` or `application`, the application rows come first, and the two
+copies of a component, the one of the server and the one of the application, are two entries. The streams of a manifest
+are the ones of the server: the dependencies of an application are not managed by them. A vulnerability of an application
+dependency is therefore never `fixed` nor `introduced` by a manifest, even if the manifest has no stream for it, it is
+`unresolved` and the version of the manifest side is `not managed`. A note under the table says that it is fixed by
+upgrading the dependency in the application. Two SBOMs are compared with their owners: a dependency that an application
+upgraded is `fixed`.
+
 A library present several times in the SBOM, at the top level and shaded into other artifacts, is one entry per
 vulnerability, not one per copy: `BASELINE` or `TARGET` list the versions of the copies if they differ, and `SHADED IN`
 lists the artifacts that contain it, `top-level` being one of them when the library is also a component of its own, for
@@ -134,7 +143,8 @@ unresolved  io.undertow:undertow-core                2.4.3.Final  2.4.4.Final   
 Diff summary: 3 fixed (1 High, 2 Medium), 1 introduced (1 Low), 1 unresolved (1 Medium).
 ```
 
-The `SHADED IN` column is only displayed when a finding is on a shaded copy.
+The `SHADED IN` column is only displayed when a finding is on a shaded copy, the `OWNER` column when a side has an
+application, as in the findings table of a scan.
 
 ### Reading the Columns
 
@@ -142,7 +152,10 @@ The `SHADED IN` column is only displayed when a finding is on a shaded copy.
 * **COMPONENT:** Maven artifact coordinate (`groupId:artifactId`).
 * **BASELINE:** The version of the component in the `--baseline` manifest, SBOM, installation or bootable JAR.
 * **TARGET:** The version of the component in the `--target` manifest, SBOM, installation or bootable JAR.
-* **SHADED IN:** The components the copy is bundled in, `top-level` if it is also a component of its own.
+* **SHADED IN:** The components the copy is bundled in, `top-level` if it is also a component of its own. The name keeps
+  its end when it is too long for `--width`.
+* **OWNER:** Who ships the component and so who fixes it: `server` (update the server), `application` (upgrade the
+  dependency in the application) or `-` if the SBOM does not tell. Only displayed when a side has an application.
 * **CVE:** The vulnerability identifier.
 * **SEVERITY:** The highest CVSS severity rating (`critical`, `high`, `medium`, `low`).
 * **FIXED IN:** The minimum upstream version that resolves the CVE (if known).

@@ -6,6 +6,7 @@
 package org.wildfly.cve.scanner.engine;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.cyclonedx.exception.GeneratorException;
+import org.cyclonedx.model.Component;
 import org.wildfly.cve.scanner.LookupException;
 import org.wildfly.cve.scanner.ScanLog;
 import org.wildfly.cve.scanner.cache.CacheBucket;
@@ -30,6 +32,7 @@ import org.wildfly.cve.scanner.exploit.KevClient;
 import org.wildfly.cve.scanner.http.JsonHttpClient;
 import org.wildfly.cve.scanner.model.EpssScore;
 import org.wildfly.cve.scanner.model.KnownExploited;
+import org.wildfly.cve.scanner.model.Owner;
 import org.wildfly.cve.scanner.model.ProductCpe;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.VulnerabilityRecord;
@@ -48,6 +51,7 @@ import org.wildfly.cve.scanner.jvm.TemurinVdrClient;
 import org.wildfly.cve.scanner.redhat.OpenJdkVex;
 import org.wildfly.cve.scanner.redhat.RedHatSecurityClient;
 import org.wildfly.cve.scanner.redhat.VexDocument;
+import org.wildfly.cve.scanner.sbom.DeploymentSbom;
 import org.wildfly.cve.scanner.sbom.ProductCpes;
 import org.wildfly.cve.scanner.sbom.SbomReader;
 import org.wildfly.cve.scanner.sbom.ScannedSbom;
@@ -122,9 +126,37 @@ public final class CveScanner {
     }
 
     /**
+     * Scans an SBOM file. Nothing is written, see {@link #scan(Path, Path)} to write the SBOM enriched with the
+     * vulnerabilities found.
+     *
+     * @param input the CycloneDX JSON SBOM, gzip compressed or not, a directory containing it (an installation, whose
+     *        deployments are scanned too, see {@link DeploymentSbom}), or a bootable JAR, see
+     *        {@link SbomReader#read(Path)}
+     * @return the result of the scan
+     * @throws IOException if the input cannot be read
+     * @throws IllegalArgumentException if the input contains no readable CycloneDX document
+     */
+    public ScanResult scan(final Path input) throws IOException {
+        return scan(read(input));
+    }
+
+    /**
+     * Reads the SBOM of the input. For an installation (a directory) the deployments it contains, in
+     * {@code standalone/deployments} and in the content repository, are added to the SBOM, as applications.
+     */
+    private ScannedSbom read(final Path input) {
+        final ScannedSbom sbom = SbomReader.read(input);
+        if (Files.isDirectory(input) && DeploymentSbom.addDeployments(sbom.bom(), input, log) > 0) {
+            return SbomReader.read(sbom.bom());
+        }
+        return sbom;
+    }
+
+    /**
      * Scans an SBOM file and writes it enriched with the vulnerabilities found, as a CycloneDX JSON file.
      *
-     * @param input the CycloneDX JSON SBOM, gzip compressed or not, or a directory containing it, see
+     * @param input the CycloneDX JSON SBOM, gzip compressed or not, a directory containing it (an installation, whose
+     *        deployments are scanned too, see {@link DeploymentSbom}), or a bootable JAR, see
      *        {@link SbomReader#read(Path)}
      * @param output the file to write
      * @return the result of the scan
@@ -132,7 +164,7 @@ public final class CveScanner {
      * @throws IllegalArgumentException if the input contains no readable CycloneDX document
      */
     public ScanResult scan(final Path input, final Path output) throws IOException {
-        final ScannedSbom sbom = SbomReader.read(input);
+        final ScannedSbom sbom = read(input);
         final ScanResult result = scan(sbom);
         try {
             SbomEnricher.write(sbom.bom(), result, output);
@@ -178,7 +210,24 @@ public final class CveScanner {
             affected.add(jvm.jvm());
         }
         return new ScanResult(sbom.components().size(), (int) downstream, vulnerabilities, affected,
-                jvm == null ? null : jvm.jvm(), sbom.components());
+                jvm == null ? null : jvm.jvm(), sbom.components(), deployments(sbom));
+    }
+
+    /**
+     * @return the names of the deployments of the SBOM: its {@code application} components, as {@link SbomReader}
+     *         takes them
+     */
+    private static List<String> deployments(final ScannedSbom sbom) {
+        final List<String> names = new ArrayList<>();
+        if (sbom.bom().getComponents() != null) {
+            for (Component component : sbom.bom().getComponents()) {
+                if (component.getType() == Component.Type.APPLICATION && component.getName() != null) {
+                    names.add(component.getGroup() == null || component.getGroup().isEmpty() ? component.getName()
+                            : component.getGroup() + ":" + component.getName());
+                }
+            }
+        }
+        return names;
     }
 
     /**
@@ -320,6 +369,7 @@ public final class CveScanner {
     /**
      * Drops the vulnerabilities triaged as not affecting WildFly. Nothing is dropped, and the suppressions are not even
      * fetched, as soon as the SBOM contains a downstream component: the suppressions describe WildFly, not JBoss EAP.
+     * They are the triage of the WildFly team about the server, so they never apply to a component of an application.
      */
     private List<ComponentScan> suppress(final List<ComponentScan> scans, final long downstream) {
         if (options.suppressions() == null) {
@@ -340,6 +390,10 @@ public final class CveScanner {
         int count = 0;
         final List<ComponentScan> result = new ArrayList<>();
         for (ComponentScan scan : scans) {
+            if (scan.component().owner().type() == Owner.Type.APPLICATION) {
+                result.add(scan);
+                continue;
+            }
             final List<OsvVulnerability> kept = new ArrayList<>();
             for (OsvVulnerability vulnerability : scan.osvVulnerabilities()) {
                 final List<String> ids = new ArrayList<>(vulnerability.cveAliases());

@@ -20,11 +20,13 @@ package org.wildfly.cve.scanner.model;
  * @param location the location of the component in the scanned artifact, may be empty
  * @param shadedIn the name of the component this one is nested in (shaded or bundled into it), empty for a component
  *        of the top level
+ * @param owner who ships the component, {@link Owner#UNKNOWN} if the SBOM does not tell
  */
 public record SbomComponent(String bomRef, String group, String name, String version, String purl, String cpe,
-        Ecosystem ecosystem, String location, String shadedIn) {
+        Ecosystem ecosystem, String location, String shadedIn, Owner owner) {
 
     public SbomComponent {
+        owner = owner == null ? Owner.UNKNOWN : owner;
         bomRef = nonNull(bomRef);
         group = nonNull(group);
         name = nonNull(name);
@@ -40,7 +42,24 @@ public record SbomComponent(String bomRef, String group, String name, String ver
      */
     public SbomComponent(final String bomRef, final String group, final String name, final String version,
             final String purl, final String cpe, final Ecosystem ecosystem, final String location) {
-        this(bomRef, group, name, version, purl, cpe, ecosystem, location, "");
+        this(bomRef, group, name, version, purl, cpe, ecosystem, location, "", Owner.UNKNOWN);
+    }
+
+    /**
+     * A component of unknown owner.
+     */
+    public SbomComponent(final String bomRef, final String group, final String name, final String version,
+            final String purl, final String cpe, final Ecosystem ecosystem, final String location,
+            final String shadedIn) {
+        this(bomRef, group, name, version, purl, cpe, ecosystem, location, shadedIn, Owner.UNKNOWN);
+    }
+
+    /**
+     * @param newOwner the owner
+     * @return the same component, owned by {@code newOwner}
+     */
+    public SbomComponent withOwner(final Owner newOwner) {
+        return new SbomComponent(bomRef, group, name, version, purl, cpe, ecosystem, location, shadedIn, newOwner);
     }
 
     /**

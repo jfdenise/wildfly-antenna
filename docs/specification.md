@@ -11,7 +11,7 @@ This document specifies what `wildfly-antenna` reports, and from which source. H
 |---|---|
 | SBOM file | Read as JSON. |
 | Compressed SBOM | Gzip is detected by the magic bytes, or by a `.gz` name. |
-| Installation directory | `sbom.cdx.json`, else `sbom.cdx.json.gz`, at the root of the directory. |
+| Installation directory | `sbom.cdx.json`, else `sbom.cdx.json.gz`, at the root of the directory. The deployments of `standalone/deployments` and of the content repository are scanned too (see [2.6](#26-deployments-of-an-installation)). |
 | Bootable JAR | Detected by the zip magic bytes. `META-INF/sbom/sbom.cdx.json`, else `META-INF/sbom/sbom.cdx.json.gz`. |
 
 A bootable JAR without one of these two entries is an error. Other `META-INF/sbom/*.cdx.json` entries (Glow embeds
@@ -178,6 +178,57 @@ The WildFly team triages the findings of the community scanner and records the C
 - Failure: an unreachable URL is not fatal. The last fetched copy from the cache is used, or nothing, with a warning. An
   invalid local file given by the user is an error.
 - Not covered: the npm components bundled in the distribution have no rule in the WildFly file.
+- Rules are the triage of the WildFly team about the **server**. They are never applied to a component owned by an
+  application (see [ownership](#25-ownership-server-and-application)): a vulnerable library of a deployment is reported
+  whatever the rules say.
+
+### 2.5 Ownership: server and application
+
+A vulnerable component is fixed by a different person depending on who ships it. `SbomReader` gives each component an
+owner (`SbomComponent.owner`), from the graph of the SBOM. The SBOM is the one of a bootable JAR, which packages a
+server and an application, or the one of an installation to which the deployments were added (section 2.6):
+
+| Owner | Which components | Who fixes a vulnerability |
+|-------|------------------|---------------------------|
+| Server | Listed in the `provides` of a `framework` component, and the components nested in them. Named after the framework (`WildFly 41.0.1.Final`). | Whoever updates the server (or its channel). A vulnerable server component cannot be patched alone. |
+| Application | An `application` component (a deployment, named `group:name`) and the components nested in it. When the SBOM has a framework, also the other components packaged with it, named after the bootable JAR. | The developers of the application, by upgrading the dependency and rebuilding. |
+| JVM | The scanned JVM. | Whoever updates the JDK the server runs on. |
+| Unknown | Everything else. | The SBOM does not tell. |
+
+- With no framework providing components (the SBOM of a server alone, an EAP SBOM without framework, a manifest, an
+  installation), only a deployment has a known owner, and the other components keep the unknown owner: the findings of
+  the server are not grouped. The components packaged with the server are the application only when a framework
+  provides components, as in a bootable JAR.
+- With no framework providing components and no deployment, no component has a known owner and the table has no
+  `OWNER` column.
+- The same library shipped by the server and by the application is two findings: they are not fixed by the same person.
+- The suppressions are never applied to an application component (see section 2.4).
+
+### 2.6 Deployments of an installation
+
+When the input is a directory, the deployments of the installation are added to its SBOM before it is read, each one as
+an `application` component, so that section 2.5 applies to them. It is not a complete SBOM of the deployments, only
+what is needed to look for vulnerabilities, and no Maven repository is used.
+
+- **Where.** `standalone/deployments`: archives (`.war`, `.ear`, `.jar`, `.rar`, `.sar`), packed or exploded, the marker
+  files (`*.deployed`) and the hidden files are ignored. The content repository `standalone/data/content/xx/yyyy/content`:
+  an entry is a deployment when it is a directory or a zip archive, anything else (a file of a deployment overlay) is
+  ignored. Its name is the one of the deployment of `standalone*.xml` whose `content` has that `sha1` (the two
+  directories of the path are the hash), else `content:<hash>`. Only standalone mode is covered.
+- **Libraries.** The archives nested in a deployment (`WEB-INF/lib`, the modules of an EAR, up to 5 levels, 20000
+  archives) are read in a stream, never extracted. A library is identified by the
+  `META-INF/maven/<groupId>/<artifactId>/pom.properties` of its jar. The deployment itself is not a library.
+- **Shaded jars.** A jar with several descriptors is a shaded jar. Its own library is the only one, or the one the name of
+  the jar is built from (`artifactId` or `artifactId-...`) when unambiguous, and the others are nested in it. When it
+  cannot be told, the libraries are listed without a parent.
+- **Jars without descriptor** cannot be identified: they are reported by a warning, with their location, and are not
+  looked up.
+- Each library is its own component, named after the deployment and its location, so the same library in two deployments,
+  or in a deployment and in the server, is two findings.
+- A deployment that cannot be read is a warning, the others are scanned.
+- Only `scan` adds the deployments. `diff` reads the SBOM of an installation as it is, without its deployments.
+- The scan result lists the names of the deployments (`ScanResult.deployments`), printed after the Jakarta EE platform. For
+  a bootable JAR they are named `group:name`, as in its SBOM.
 
 ## 3. Rules common to all sources
 
@@ -238,8 +289,9 @@ Expiry is by file modification time.
 
 ## 5. Output
 
-CycloneDX JSON. The spec version of the input is kept, with a minimum of 1.4. The input document is otherwise
-unchanged. The scanner is added to `metadata.tools.components`.
+CycloneDX JSON, the enriched SBOM, written only on request (`--enriched-sbom` or `--output`). The spec version of the
+input is kept, with a minimum of 1.4. The input document is otherwise unchanged. The scanner is added to
+`metadata.tools.components`.
 
 Each entry of `vulnerabilities`:
 
@@ -263,11 +315,28 @@ Properties:
 | `wildfly-antenna:epss:score`, `:percentile`, `:date` | EPSS details |
 | `wildfly-antenna:detection` | `nvd-cpe-match`, for fallback findings only |
 
-The console table has the columns `COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN`. `EPSS`
+The console table has the columns `COMPONENT VERSION [SHADED IN] [OWNER] CVE SEVERITY [EPSS KEV] FIXED IN`. `EPSS`
 appears when `--epss` found scores, `KEV` when `--kev` found known exploited CVEs. `SHADED IN` appears when a vulnerable component is nested in another one (shaded or bundled into
 it, for example the libraries embedded in a client JAR): it names the enclosing component, `-` for a component of the top
 level. A component present at the top level and nested elsewhere is two rows, as fixing one does not fix the other. A
-component present several times at the same place is one row. Cells are truncated to `--width`.
+component present several times at the same place is one row. Cells are truncated to `--width`: the component and the
+`SHADED IN` cells keep the end of their name, the others their beginning.
+
+When the SBOM has an application (section 2.5) the table gets an `OWNER` column (`application`, `server`, `runtime`, `-`
+when the SBOM does not tell), after `SHADED IN`. The rows are sorted by owner, the application first as it is the part the
+user can act on, and `SHADED IN` still names the deployment a library is nested in. After the summary, one line by owner
+gives its packages, vulnerabilities, how many have a fixed version, and how its findings are fixed:
+
+```
+Application (org.acme:shop): 1 package, 1 vulnerability, 1 with a fixed version; fixed by upgrading these dependencies in the application.
+Server (WildFly 41.0.1.Final): 10 packages, 21 vulnerabilities, 18 with a fixed version; fixed by updating the server.
+```
+
+For such an SBOM the enriched document also records, on each vulnerable component, the properties
+`wildfly-antenna:owner-type` (`server`, `application`, `runtime`) and `wildfly-antenna:owner`, and on each
+vulnerability the CycloneDX `recommendation`, one sentence by owner (`Application (org.acme:shop): upgrade
+org.apache.commons:commons-text 1.9 to 1.10.0, then rebuild the application.`, `Server (WildFly 41.0.1.Final): update
+the server.`).
 
 ## 6. Known limitations
 

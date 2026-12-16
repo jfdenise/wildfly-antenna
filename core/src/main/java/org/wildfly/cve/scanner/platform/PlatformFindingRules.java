@@ -217,7 +217,7 @@ public record PlatformFindingRules(Map<String, Rule> rules) {
                             : existing.detail() + " | " + statement;
                     vulnerability.analysis(new Analysis(existing.state(), existing.justification(), detail));
                 }
-                vulnerability.notApplicable(reason);
+                vulnerability.notApplicable(reason).notApplicableRule(rule.id());
                 marked.add(vulnerability.id());
                 break;
             }

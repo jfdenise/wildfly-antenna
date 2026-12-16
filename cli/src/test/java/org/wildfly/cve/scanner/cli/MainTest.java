@@ -113,6 +113,40 @@ class MainTest {
         assertThat(err).contains("No sbom.cdx.json or sbom.cdx.json.gz found in " + installation);
     }
 
+    @Test
+    void manifestScanRejectsTheEnrichedSbomOptions() {
+        assertThat(scanError("--manifest", "org.wildfly.channels:wildfly:42.0.1.Final", "--enriched-sbom"))
+                .contains("--output and --enriched-sbom cannot be used with --manifest");
+        assertThat(scanError("--manifest", "org.wildfly.channels:wildfly:42.0.1.Final", "--output",
+                dir.resolve("out.cdx.json").toString()))
+                .contains("--output and --enriched-sbom cannot be used with --manifest");
+    }
+
+    @Test
+    void helpDescribesTheEnrichedSbomOption() {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        final PrintStream originalOut = System.out;
+        try {
+            System.setOut(new PrintStream(out));
+            assertThat(new CommandLine(new Main()).execute("--help")).isZero();
+            assertThat(out.toString(StandardCharsets.UTF_8)).contains("--enriched-sbom").contains("Implies");
+        } finally {
+            System.setOut(originalOut);
+        }
+    }
+
+    private static String scanError(final String... options) {
+        final ByteArrayOutputStream err = new ByteArrayOutputStream();
+        final PrintStream originalErr = System.err;
+        try {
+            System.setErr(new PrintStream(err));
+            assertThat(new CommandLine(new Main()).execute(options)).isEqualTo(1);
+            return err.toString(StandardCharsets.UTF_8);
+        } finally {
+            System.setErr(originalErr);
+        }
+    }
+
     private static String diffError(final String... options) {
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
         final PrintStream originalErr = System.err;

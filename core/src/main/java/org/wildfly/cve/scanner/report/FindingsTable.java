@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import org.wildfly.cve.scanner.engine.ScanResult;
 import org.wildfly.cve.scanner.model.AffectedComponent;
+import org.wildfly.cve.scanner.model.Owner;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.Severity;
 import org.wildfly.cve.scanner.model.SeverityRating;
@@ -30,15 +31,18 @@ import org.wildfly.cve.scanner.model.VulnerabilityRecord;
  */
 public final class FindingsTable {
 
-    private static final String[] HEADERS = { "COMPONENT", "VERSION", "SHADED IN", "CVE", "SEVERITY", "EPSS", "KEV",
-            "FIXED IN", "ANALYSIS" };
+    private static final String[] HEADERS = { "COMPONENT", "VERSION", "SHADED IN", "OWNER", "CVE", "SEVERITY", "EPSS",
+            "KEV", "FIXED IN", "ANALYSIS" };
     private static final int SHADED = 2;
-    private static final int CVE = 3;
-    private static final int SEVERITY = 4;
-    private static final int EPSS = 5;
-    private static final int KEV = 6;
-    private static final int ANALYSIS = 8;
+    private static final int OWNER = 3;
+    private static final int CVE = 4;
+    private static final int SEVERITY = 5;
+    private static final int EPSS = 6;
+    private static final int KEV = 7;
+    private static final int FIXED_IN = 8;
+    private static final int ANALYSIS = 9;
     private static final String NONE = "-";
+    private static final String NOT_APPLICABLE = "not applicable";
     private static final String ELLIPSIS = "...";
     private static final String ESC = "\u001b";
     private static final String BOLD = "1";
@@ -57,7 +61,7 @@ public final class FindingsTable {
      * The narrowest width of each column. Only the component, version and fixed in columns are shrunk when the table is
      * too wide, the others keep their width, which is their minimum.
      */
-    private static final int[] MIN_WIDTHS = { 24, 14, 14, -1, -1, -1, -1, 14, -1 };
+    private static final int[] MIN_WIDTHS = { 24, 14, 14, -1, -1, -1, -1, -1, 14, -1 };
 
     private FindingsTable() {
     }
@@ -91,7 +95,9 @@ public final class FindingsTable {
      * (probability of exploitation in the next 30 days) and {@code KEV} (known to be
      * exploited, from the CISA catalog) columns are each only displayed when the scan found their data. The
      * {@code SHADED IN} column is only displayed when a vulnerable component is nested in another one (shaded or bundled
-     * into it): it names that component, and is {@code -} for a component of the top level.
+     * into it): it names that component, and is {@code -} for a component of the top level. The {@code OWNER} column
+     * ({@code application}, {@code server}) is only displayed when the SBOM has an application, see {@link Owner}: the
+     * rows are sorted by owner, the application first, and a line by owner follows the summary.
      * <p>
      * When the table is wider than {@code maxWidth}, the component, version and fixed version columns are shrunk, the
      * widest first, and their values truncated with {@code ...}: a component keeps the end of its name (the artifact),
@@ -108,18 +114,20 @@ public final class FindingsTable {
      * @return the lines of the table, a single line stating that nothing was found if there is no vulnerability
      */
     public static List<String> lines(final ScanResult result, final int maxWidth, final boolean color) {
-        final List<String[]> rows = rows(result);
-        if (rows.isEmpty()) {
+        final List<Row> allRows = rows(result);
+        if (allRows.isEmpty()) {
             return List.of("No vulnerability found in " + result.totalComponents() + " components.");
         }
+        final List<String[]> rows = allRows.stream().map(Row::cells).toList();
         final boolean hasEpss = result.vulnerabilities().stream().anyMatch(v -> v.epss() != null);
         final boolean hasKev = result.vulnerabilities().stream().anyMatch(v -> v.knownExploited() != null);
         final boolean hasAnalysis = result.downstreamComponents() > 0
                 || result.vulnerabilities().stream().anyMatch(v -> v.analysis() != null);
         final boolean hasShaded = rows.stream().anyMatch(r -> !r[SHADED].equals(NONE));
+        final boolean hasOwners = result.hasApplication();
         final int[] shown = java.util.stream.IntStream.range(0, HEADERS.length)
-                .filter(i -> (i != ANALYSIS || hasAnalysis)
-                        && (i != EPSS || hasEpss) && (i != KEV || hasKev) && (i != SHADED || hasShaded))
+                .filter(i -> (i != ANALYSIS || hasAnalysis) && (i != EPSS || hasEpss) && (i != KEV || hasKev)
+                        && (i != SHADED || hasShaded) && (i != OWNER || hasOwners))
                 .toArray();
         final int columns = shown.length;
         final String[] headers = Arrays.stream(shown).mapToObj(i -> HEADERS[i]).toArray(String[]::new);
@@ -141,23 +149,38 @@ public final class FindingsTable {
         Arrays.fill(headerStyles, BOLD);
         lines.add(format(headers, widths, color ? headerStyles : null));
         lines.add(separator(widths));
-        displayed.forEach(row -> lines.add(format(fit(row, widths), widths, color ? styles(shown, row) : null)));
+        displayed.forEach(row -> lines.add(format(fit(row, widths, shown), widths, color ? styles(shown, row) : null)));
         lines.add("");
         lines.addAll(summary(result, rows, color));
+        if (hasOwners) {
+            ownerSummary(allRows).forEach(lines::add);
+        }
         final List<String> cpeMatched = result.vulnerabilities().stream().filter(VulnerabilityRecord::cpeMatched)
                 .map(VulnerabilityRecord::id).sorted().toList();
         if (!cpeMatched.isEmpty()) {
             lines.add("Lower confidence, found by matching the CPE in NVD (OSV.dev reports nothing for these "
                     + "components): " + String.join(", ", cpeMatched));
         }
-        final List<String> notApplicable = result.vulnerabilities().stream().filter(v -> v.notApplicable() != null)
-                .map(VulnerabilityRecord::id).sorted().toList();
-        if (!notApplicable.isEmpty()) {
-            lines.add("Not applicable, kept in the report (" + result.vulnerabilities().stream()
-                    .map(VulnerabilityRecord::notApplicable).filter(java.util.Objects::nonNull).distinct().sorted()
-                    .collect(Collectors.joining("; ")) + "): " + String.join(", ", notApplicable));
-        }
+        lines.addAll(notApplicableLines(result.vulnerabilities()));
         return lines;
+    }
+
+    /**
+     * One line by reason for the vulnerabilities that a rule says do not apply, the vulnerabilities first:
+     * {@code CVE-A, CVE-B: not applicable, <reason>}. They are kept in the report.
+     *
+     * @param vulnerabilities the vulnerabilities, the ones without a reason are ignored
+     * @return the lines, none if no vulnerability does not apply
+     */
+    static List<String> notApplicableLines(final java.util.Collection<VulnerabilityRecord> vulnerabilities) {
+        final Map<String, java.util.SortedSet<String>> byReason = new java.util.TreeMap<>();
+        for (VulnerabilityRecord v : vulnerabilities) {
+            if (v.notApplicable() != null) {
+                byReason.computeIfAbsent(v.notApplicable(), k -> new java.util.TreeSet<>()).add(v.id());
+            }
+        }
+        return byReason.entrySet().stream()
+                .map(e -> String.join(", ", e.getValue()) + ": " + NOT_APPLICABLE + ", " + e.getKey()).toList();
     }
 
     /**
@@ -229,47 +252,90 @@ public final class FindingsTable {
         }
     }
 
-    private static String[] fit(final String[] row, final int[] widths) {
+    private static String[] fit(final String[] row, final int[] widths, final int[] shown) {
         final String[] fitted = row.clone();
         for (int i = 0; i < fitted.length; i++) {
             if (fitted[i].length() > widths[i]) {
                 final int kept = widths[i] - ELLIPSIS.length();
-                // The component keeps its end, the artifact, the others their beginning
-                fitted[i] = i == 0 ? ELLIPSIS + fitted[i].substring(fitted[i].length() - kept)
+                // The component, and the component it is shaded in, keep their end, the artifact, the others their
+                // beginning
+                fitted[i] = shown[i] == 0 || shown[i] == SHADED
+                        ? ELLIPSIS + fitted[i].substring(fitted[i].length() - kept)
                         : fitted[i].substring(0, kept) + ELLIPSIS;
             }
         }
         return fitted;
     }
 
-    private static List<String[]> rows(final ScanResult result) {
+    /** A row of the table, and who has to act on it. */
+    private record Row(String[] cells, Owner owner) {
+    }
+
+    /** The order of the owners: the application first, the part the user can act on. */
+    private static final Comparator<Owner> OWNER_ORDER = Comparator
+            .<Owner, Integer> comparing(o -> o.type() == Owner.Type.APPLICATION ? 0 : o.type().ordinal() + 1)
+            .thenComparing(Owner::name);
+
+    private static List<Row> rows(final ScanResult result) {
         final Map<String, SbomComponent> components = result.affectedComponents().stream()
                 .collect(Collectors.toMap(SbomComponent::bomRef, Function.identity(), (a, b) -> a));
         // The same component can be present several times, e.g. a module of the server and a copy of it. The rows
         // are the same, so it is listed once, but not a copy nested in another component: that one is another finding
-        // as fixing the component does not fix the copy.
-        final Set<List<String>> seen = new HashSet<>();
-        final List<String[]> rows = new ArrayList<>();
+        // as fixing the component does not fix the copy. The same component of two owners is two findings too, they
+        // are not fixed by the same person.
+        final Set<List<Object>> seen = new HashSet<>();
+        final List<Row> rows = new ArrayList<>();
         for (VulnerabilityRecord vulnerability : result.vulnerabilities()) {
             for (AffectedComponent affected : vulnerability.affected()) {
                 final SbomComponent component = components.get(affected.bomRef());
                 final String name = component == null ? affected.bomRef() : component.displayName();
                 final String version = component == null ? affected.version() : component.version();
+                final Owner owner = component == null ? Owner.UNKNOWN : component.owner();
                 final String shadedIn = component == null || !component.shaded() ? NONE : component.shadedIn();
-                final String[] row = { name, version.isEmpty() ? NONE : version, shadedIn, vulnerability.id(),
+                final String[] row = { name, version.isEmpty() ? NONE : version, shadedIn, owner(owner),
+                        vulnerability.id(),
                         severity(vulnerability), epss(vulnerability), kev(vulnerability),
                         affected.fixedVersion() == null ? NONE : affected.fixedVersion(), analysis(vulnerability) };
-                if (seen.add(List.of(row))) {
-                    rows.add(row);
+                if (seen.add(List.of(List.of(row), owner))) {
+                    rows.add(new Row(row, owner));
                 }
             }
         }
-        // The component first, its most severe vulnerabilities first, then the top level copy before the ones nested in
-        // another component
-        rows.sort(Comparator.<String[], String> comparing(r -> r[0]).thenComparing(r -> r[1])
-                .thenComparing(r -> Severity.fromLabel(r[SEVERITY]))
-                .thenComparing(r -> r[CVE]).thenComparing(r -> r[SHADED].equals(NONE) ? "" : r[SHADED]));
+        // The owner first, the component, its most severe vulnerabilities first, then the top level copy before the ones
+        // nested in another component
+        rows.sort(Comparator.<Row, Owner> comparing(Row::owner, OWNER_ORDER)
+                .thenComparing(r -> r.cells()[0]).thenComparing(r -> r.cells()[1])
+                .thenComparing(r -> Severity.fromLabel(r.cells()[SEVERITY]))
+                .thenComparing(r -> r.cells()[CVE])
+                .thenComparing(r -> r.cells()[SHADED].equals(NONE) ? "" : r.cells()[SHADED]));
         return rows;
+    }
+
+    /**
+     * One line by owner: what it ships that is vulnerable, and how that is fixed. Only the owners with a finding are
+     * listed.
+     */
+    private static List<String> ownerSummary(final List<Row> rows) {
+        final Map<Owner, List<Row>> byOwner = new java.util.TreeMap<>(OWNER_ORDER);
+        rows.forEach(r -> byOwner.computeIfAbsent(r.owner(), k -> new ArrayList<>()).add(r));
+        final List<String> lines = new ArrayList<>();
+        for (Map.Entry<Owner, List<Row>> group : byOwner.entrySet()) {
+            final List<String[]> cells = group.getValue().stream().map(Row::cells).toList();
+            final long packages = cells.stream().map(r -> r[0] + ":" + r[1]).distinct().count();
+            final Set<String> cves = cells.stream().map(r -> r[CVE]).collect(Collectors.toSet());
+            final long fixable = cells.stream().filter(r -> !r[FIXED_IN].equals(NONE)).map(r -> r[CVE]).distinct()
+                    .count();
+            final String action = group.getKey().action();
+            lines.add(group.getKey().label() + ": " + plural(packages, "package", "packages") + ", "
+                    + plural(cves.size(), "vulnerability", "vulnerabilities") + ", " + fixable
+                    + " with a fixed version" + (action.isEmpty() ? "." : "; " + action + "."));
+        }
+        return lines;
+    }
+
+    /** The kind of owner, {@code -} when the SBOM does not tell. */
+    private static String owner(final Owner owner) {
+        return owner.known() ? owner.type().name().toLowerCase(Locale.ROOT) : NONE;
     }
 
     /** The most severe rating of the vulnerability, {@link Severity#UNKNOWN} if it has none. */
@@ -299,9 +365,19 @@ public final class FindingsTable {
         return vulnerability.knownExploited() == null ? NONE : "yes";
     }
 
-    private static String analysis(final VulnerabilityRecord vulnerability) {
-        return vulnerability.analysis() == null ? NONE
+    /**
+     * The state of the analysis, followed by {@code not_applicable(<rule>)} when a rule says the vulnerability does not
+     * apply while the state says something else (for example {@code in_triage}, the state of Red Hat VEX).
+     */
+    static String analysis(final VulnerabilityRecord vulnerability) {
+        final String state = vulnerability.analysis() == null ? NONE
                 : vulnerability.analysis().state().name().toLowerCase(Locale.ROOT);
+        if (vulnerability.notApplicable() == null || state.equals("not_affected")) {
+            return state;
+        }
+        final String rule = vulnerability.notApplicableRule();
+        final String notApplicable = rule == null ? "not_applicable" : "not_applicable(" + rule + ")";
+        return state.equals(NONE) ? notApplicable : state + "," + notApplicable;
     }
 
     /** The styles of the cells of a row, {@code null} for a cell with none. */
@@ -315,6 +391,8 @@ public final class FindingsTable {
                 styles[i] = RED_BOLD;
             } else if (shown[i] == SHADED && !value.equals(NONE)) {
                 styles[i] = MAGENTA;
+            } else if (shown[i] == OWNER && value.equals("application")) {
+                styles[i] = BOLD;
             } else if (shown[i] == ANALYSIS) {
                 styles[i] = analysisStyle(value);
             }
@@ -337,7 +415,9 @@ public final class FindingsTable {
         }
     }
 
-    private static String analysisStyle(final String state) {
+    private static String analysisStyle(final String analysis) {
+        // The state is the first part of "<state>, not applicable"
+        final String state = analysis.split(",")[0];
         switch (state) {
             case "resolved":
             case "not_affected":

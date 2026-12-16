@@ -156,7 +156,7 @@ that the reader can see the rule and disagree with it:
   the reason;
 - the table shows `not_affected` in the `ANALYSIS` column, which is displayed as soon as a finding has an analysis, and
   ends with a line naming the rule and the vulnerabilities:
-  `Not applicable, kept in the report (on Jakarta EE 11, rule security-manager: ...): CVE-...`. `diff` ends with the
+  `CVE-A, CVE-B: not applicable, on Jakarta EE 11, rule security-manager: ...`, one line by reason. `diff` ends with the
   same line.
 
 Each condition is enough on its own, and the reason says each one that holds, for example `on Jakarta EE 11, rule
@@ -166,8 +166,9 @@ is known: it is the JVM of the scan, the one given with `--jvm` or, by default, 
 `--manifest`, and none with `--no-jvm`, which never applies it). A vulnerability that
 already has an analysis (Red Hat VEX, triage) **says both**: it keeps the state and the justification of that analysis,
 which is more specific than a rule, and the statement of the rule is appended to its detail, for example
-`<VEX detail> | Does not apply on Jakarta EE 11, rule security-manager: ...`. The table also lists it on the `Not
-applicable` line, so the rule is visible even when the state is the VEX one, for example `in_triage`. The rules are
+`<VEX detail> | Does not apply on Jakarta EE 11, rule security-manager: ...`. The `ANALYSIS` column says both too, the
+state followed by the rule, for example `in_triage,not_applicable(security-manager)`, and the table also lists it on a
+`not applicable` line. The rules are
 applied by `scan` after the findings are correlated, so they apply to an SBOM, an installation, a bootable JAR,
 `--manifest` and `diff` alike.
 

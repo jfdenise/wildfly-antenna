@@ -36,21 +36,24 @@ The input is one of:
 |---|---|---|
 | SBOM | `sbom.cdx.json` | The CycloneDX JSON file. |
 | Compressed SBOM | `sbom.cdx.json.gz` | Same, gzip is detected from the content or the `.gz` name. |
-| Installation directory | `/opt/wildfly` | `sbom.cdx.json`, else `sbom.cdx.json.gz`, at the root. |
+| Installation directory | `/opt/wildfly` | `sbom.cdx.json`, else `sbom.cdx.json.gz`, at the root, and the deployments of `standalone/deployments` and of the content repository, whose libraries are scanned as an application. |
 | Bootable JAR | `server-bootable.jar` | `META-INF/sbom/sbom.cdx.json`, else `.gz`. |
 
-The scan prints a findings table, see [Findings table](#findings-table), and also writes the enriched SBOM.
+The scan prints a findings table, see [Findings table](#findings-table). It writes the enriched SBOM only with
+`--enriched-sbom` or `--output`.
 
 With `--manifest`, the input is instead one or more WildFly channel manifests, given by their Maven coordinates
 `groupId:artifactId:version`, or `groupId:artifactId` for the latest final version (no Alpha, Beta, CR or SNAPSHOT). They are resolved from Maven Central (the local Maven repository is used as a cache), the manifests they require are scanned too, and every stream with a fixed version is scanned
-as a Maven component. No SBOM is written, only the findings table is printed. `--output` cannot be used with it.
+as a Maven component. No SBOM is written, only the findings table is printed. `--enriched-sbom` and `--output` cannot be
+used with it.
 
 ## Options
 
 | Option | Default | Description |
 |---|---|---|
 | `--manifest GA[V]` | | Scan the streams of a channel manifest, for example `org.wildfly.channels:wildfly:42.0.1.Final`. Without version, the latest final one. Repeatable or comma separated. Replaces the SBOM argument. |
-| `-o`, `--output FILE` | see [Output](#output) | Where to write the enriched SBOM. Not with `--manifest`. |
+| `--enriched-sbom` | off | Write the SBOM enriched with the vulnerabilities found, to the default file of [Output](#output). Not with `--manifest`. |
+| `-o`, `--output FILE` | see [Output](#output) | The file to write the enriched SBOM to. Implies `--enriched-sbom`. Not with `--manifest`. |
 | `--suppressions FILE\|URL` | the WildFly rules on GitHub | Suppression rules. |
 | `--no-suppressions` | | Do not apply suppression rules. |
 | `--kev` | off | Add whether each CVE is in the CISA Known Exploited Vulnerabilities catalog. |
@@ -106,7 +109,9 @@ wildfly-antenna diff --baseline old/sbom.cdx.json --target new/sbom.cdx.json
 A value naming an existing file or directory is an SBOM, an installation or a bootable JAR, else it is the coordinates of a
 manifest. When a manifest is compared with an SBOM, an installation or a bootable JAR, its streams are trimmed to the
 artifacts the SBOM contains, shaded ones included. The version of the manifest side for a component shaded in the SBOM is
-the one of the stream of its artifact, or `not in manifest` if there is none. No SBOM is written. The JVM is scanned only with `--jvm`.
+the one of the stream of its artifact, or `not in manifest` if there is none. A dependency of an application of a bootable
+JAR is not managed by a manifest: it is never `fixed` or `introduced` by it, it is `unresolved` with `not managed`, and the
+table has an `OWNER` column (`server`, `application`). No SBOM is written. The JVM is scanned only with `--jvm`.
 
 Scan a WildFly SBOM. The WildFly suppression rules are fetched and applied:
 
@@ -183,7 +188,8 @@ wildfly-antenna sbom.cdx.json --no-cache
 
 ### Enriched SBOM
 
-The default file is written next to the input, named after it:
+The enriched SBOM is not written unless `--enriched-sbom` or `--output` is given. With `--enriched-sbom`, the default
+file is written next to the input, named after it:
 
 | Input | Default output |
 |---|---|
@@ -209,19 +215,26 @@ The platform is detected from the versions of the Jakarta specification APIs, an
 do not tell. The JVM is the one of `--jvm` or, by default, the one running the scanner, which may not be the one the
 server runs on. A vulnerability that does not apply to the platform or to the JVM of the scan (for example one that needs the
 Security Manager, on Jakarta EE 11 or on Java 24 and later) is kept in the table with `not_affected` in the `ANALYSIS`
-column, and a last line names the rule and the CVEs. A vulnerability that already has an analysis keeps its state, and
-the rule is appended to its detail. See [Jakarta EE platform detection](jakartaee-platform.md).
+column, and a last line names the rule and the CVEs. A vulnerability that already has an analysis keeps its state, the
+rule is appended to its detail, and the column says `<state>,not_applicable(<rule>)`, for example `in_triage,not_applicable(security-manager)`.
+See [Jakarta EE platform detection](jakartaee-platform.md).
 
 ### Findings table
 
 ```
-COMPONENT VERSION [SHADED IN] CVE SEVERITY [EPSS KEV] FIXED IN
+COMPONENT VERSION [SHADED IN] [OWNER] CVE SEVERITY [EPSS KEV] FIXED IN
 ```
 
 - `SHADED IN` appears when a vulnerable component is nested in another one, as the libraries a client jar bundles
   or the npm packages of a web console. It names the component it is nested in, and is `-` for a component of the top
   level. The same library can be both at the top level and shaded in another component: both are listed, as updating
   the top level library does not update the copy.
+- `OWNER` appears when the SBOM has an application (a deployment, or components packaged with a server, as in a
+  bootable JAR). It is `application`, `server` or `runtime` (the JVM), `-` when the SBOM does not tell, and the rows are
+  sorted by owner, the application first. A line by owner follows the summary and says how its findings are fixed: by
+  upgrading the dependencies in the application, by updating the server. See the
+  [specification](specification.md#25-ownership-server-and-application).
+- `SHADED IN` and `COMPONENT` keep the end of a name that is too long for `--width`, `...` replaces its beginning.
 - `EPSS` appears with `--epss` and `KEV` with `--kev`, when data was found. `EPSS` is the probability of
   exploitation, as a percentage.
 - With `--nvd-fallback`, a finding found through NVD is listed, and a "Lower confidence" line below the table explains

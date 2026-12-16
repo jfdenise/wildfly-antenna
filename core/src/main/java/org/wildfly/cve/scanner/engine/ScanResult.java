@@ -11,6 +11,7 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import org.wildfly.cve.scanner.model.Owner;
 import org.wildfly.cve.scanner.model.SbomComponent;
 import org.wildfly.cve.scanner.model.VulnerabilityRecord;
 import org.wildfly.cve.scanner.platform.PlatformDetection;
@@ -24,12 +25,26 @@ import org.wildfly.cve.scanner.platform.PlatformRules;
  * @param vulnerabilities the vulnerabilities found, in discovery order
  * @param affectedComponents the components affected by at least one vulnerability, in SBOM order, then the JVM
  * @param jvm the JVM that was scanned, which is not a component of the SBOM, {@code null} if none was
+ * @param allComponents all the components scanned, nested ones included
+ * @param deployments the names of the deployments of the scanned SBOM (its {@code application} components), for an
+ *        installation the names of their files
  */
 public record ScanResult(int totalComponents, int downstreamComponents, List<VulnerabilityRecord> vulnerabilities,
-        List<SbomComponent> affectedComponents, SbomComponent jvm, List<SbomComponent> allComponents) {
+        List<SbomComponent> affectedComponents, SbomComponent jvm, List<SbomComponent> allComponents,
+        List<String> deployments) {
 
     public ScanResult {
         allComponents = allComponents == null ? List.of() : List.copyOf(allComponents);
+        deployments = deployments == null ? List.of() : List.copyOf(deployments);
+    }
+
+    /**
+     * A scan that does not tell its deployments.
+     */
+    public ScanResult(final int totalComponents, final int downstreamComponents,
+            final List<VulnerabilityRecord> vulnerabilities, final List<SbomComponent> affectedComponents,
+            final SbomComponent jvm, final List<SbomComponent> allComponents) {
+        this(totalComponents, downstreamComponents, vulnerabilities, affectedComponents, jvm, allComponents, List.of());
     }
 
     /**
@@ -47,6 +62,15 @@ public record ScanResult(int totalComponents, int downstreamComponents, List<Vul
     public ScanResult(final int totalComponents, final int downstreamComponents,
             final List<VulnerabilityRecord> vulnerabilities, final List<SbomComponent> affectedComponents) {
         this(totalComponents, downstreamComponents, vulnerabilities, affectedComponents, null, List.of());
+    }
+
+    /**
+     * @return {@code true} if the scanned SBOM has an application (a deployment, or components packaged with the
+     *         server): its findings then have different owners, who do not fix them the same way
+     */
+    public boolean hasApplication() {
+        return java.util.stream.Stream.concat(allComponents.stream(), affectedComponents.stream())
+                .anyMatch(c -> c.owner().type() == Owner.Type.APPLICATION);
     }
 
     /**

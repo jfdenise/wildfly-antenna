@@ -16,6 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.wildfly.cve.scanner.model.Ecosystem;
+import org.wildfly.cve.scanner.model.Owner;
 import org.wildfly.cve.scanner.model.SbomComponent;
 
 class SbomReaderTest {
@@ -67,5 +68,46 @@ class SbomReaderTest {
         final ScannedSbom sbom = read();
         assertThat(sbom.productCpes().resolve(sbom.components().get(0))).isPresent();
         assertThat(sbom.productCpes().resolve(sbom.components().get(1))).isEmpty();
+    }
+
+    private ScannedSbom readBootable() throws IOException {
+        final Path file = dir.resolve("bootable.cdx.json");
+        try (InputStream in = getClass().getResourceAsStream("/bootable-sbom.cdx.json")) {
+            Files.copy(in, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        return SbomReader.read(file);
+    }
+
+    private static Owner ownerOf(final ScannedSbom sbom, final String name) {
+        return sbom.components().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().owner();
+    }
+
+    @Test
+    void aFrameworkProvidesTheComponentsOfTheServer() throws IOException {
+        final ScannedSbom sbom = readBootable();
+        assertThat(ownerOf(sbom, "server-lib")).isEqualTo(Owner.server("WildFly 41.0.1.Final"));
+        assertThat(ownerOf(sbom, "WildFly")).isEqualTo(Owner.server("WildFly 41.0.1.Final"));
+    }
+
+    @Test
+    void aComponentNestedInAComponentOfTheServerBelongsToTheServer() throws IOException {
+        assertThat(ownerOf(readBootable(), "shaded")).isEqualTo(Owner.server("WildFly 41.0.1.Final"));
+    }
+
+    @Test
+    void aDeploymentAndItsLibrariesBelongToTheApplication() throws IOException {
+        final ScannedSbom sbom = readBootable();
+        assertThat(ownerOf(sbom, "shop")).isEqualTo(Owner.application("org.acme:shop"));
+        assertThat(ownerOf(sbom, "commons-text")).isEqualTo(Owner.application("org.acme:shop"));
+    }
+
+    @Test
+    void aComponentPackagedWithTheServerBelongsToTheApplicationOfTheBootableJar() throws IOException {
+        assertThat(ownerOf(readBootable(), "packaged-lib")).isEqualTo(Owner.application("app-bootable 1.0.0"));
+    }
+
+    @Test
+    void withoutFrameworkNobodyOwnsAnything() throws IOException {
+        assertThat(read().components()).extracting(SbomComponent::owner).containsOnly(Owner.UNKNOWN);
     }
 }

@@ -120,6 +120,15 @@ class CveScannerTest {
     }
 
     @Test
+    void resultListsTheDeploymentsOfTheSbom() throws IOException {
+        assertThat(scan(ScanOptions.builder().build()).deployments()).isEmpty();
+        try (InputStream in = getClass().getResourceAsStream("/bootable-sbom.cdx.json")) {
+            Files.copy(in, sbom, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        assertThat(scan(ScanOptions.builder().build()).deployments()).containsExactly("org.acme:shop");
+    }
+
+    @Test
     void sbomWithoutCpeIsOnlyScannedAgainstOsv() throws IOException {
         final String withoutCpe = Files.readString(sbom).replaceAll("(?s)\"metadata\": \\{.*?\\},\\s*\"components\"",
                 "\"components\"");
@@ -156,6 +165,59 @@ class CveScannerTest {
         assertThat(result.downstreamComponents()).isEqualTo(1);
         assertThat(result.vulnerabilities()).extracting(VulnerabilityRecord::id)
                 .containsExactlyInAnyOrder("CVE-2024-2222", "CVE-2024-3333");
+    }
+
+    @Test
+    void suppressionsNeverApplyToTheComponentsOfAnApplication() throws IOException {
+        // The same library, with the same vulnerability, in the server and in a deployment: only the server's is triaged
+        Files.writeString(sbom, """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "components": [
+                    {
+                      "type": "library",
+                      "bom-ref": "server-lib",
+                      "group": "com.acme",
+                      "name": "upstream-lib",
+                      "version": "2.0.0",
+                      "purl": "pkg:maven/com.acme/upstream-lib@2.0.0?type=jar"
+                    },
+                    {
+                      "type": "framework",
+                      "bom-ref": "wildfly",
+                      "name": "WildFly",
+                      "version": "41.0.1.Final"
+                    },
+                    {
+                      "type": "application",
+                      "bom-ref": "app",
+                      "group": "org.acme",
+                      "name": "shop",
+                      "version": "1.0",
+                      "components": [
+                        {
+                          "type": "library",
+                          "bom-ref": "app-lib",
+                          "group": "com.acme",
+                          "name": "upstream-lib",
+                          "version": "2.0.0",
+                          "purl": "pkg:maven/com.acme/upstream-lib@2.0.0?type=jar"
+                        }
+                      ]
+                    }
+                  ],
+                  "dependencies": [
+                    { "ref": "wildfly", "provides": [ "server-lib" ] }
+                  ]
+                }
+                """);
+        final ScanResult result = scan(ScanOptions.builder().suppressions(suppressions("CVE-2024-3333")).build());
+
+        final VulnerabilityRecord upstream = find(result, "CVE-2024-3333");
+        assertThat(upstream).isNotNull();
+        assertThat(upstream.affected()).extracting(a -> a.bomRef()).containsExactly("app-lib");
     }
 
     @Test

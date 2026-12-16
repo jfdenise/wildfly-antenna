@@ -25,7 +25,7 @@ import org.wildfly.cve.scanner.model.VulnerabilityRecord;
  */
 public final class DiffTable {
 
-    private static final String[] HEADERS = { "STATUS", "COMPONENT", "BASELINE", "TARGET", "SHADED IN", "CVE",
+    private static final String[] HEADERS = { "STATUS", "COMPONENT", "BASELINE", "TARGET", "SHADED IN", "OWNER", "CVE",
             "SEVERITY", "EPSS", "KEV", "FIXED IN", "ANALYSIS" };
 
     private static final int STATUS = 0;
@@ -33,12 +33,13 @@ public final class DiffTable {
     private static final int BASELINE = 2;
     private static final int TARGET = 3;
     private static final int SHADED = 4;
-    private static final int CVE = 5;
-    private static final int SEVERITY = 6;
-    private static final int EPSS = 7;
-    private static final int KEV = 8;
-    private static final int FIXED_IN = 9;
-    private static final int ANALYSIS = 10;
+    private static final int OWNER = 5;
+    private static final int CVE = 6;
+    private static final int SEVERITY = 7;
+    private static final int EPSS = 8;
+    private static final int KEV = 9;
+    private static final int FIXED_IN = 10;
+    private static final int ANALYSIS = 11;
 
     private static final String NONE = "-";
     private static final String ELLIPSIS = "...";
@@ -55,7 +56,7 @@ public final class DiffTable {
     /** The default width of the table. */
     public static final int DEFAULT_WIDTH = 120;
 
-    private static final int[] MIN_WIDTHS = { -1, 24, 15, 15, 14, -1, -1, -1, -1, 12, -1 };
+    private static final int[] MIN_WIDTHS = { -1, 24, 15, 15, 14, -1, -1, -1, -1, -1, 12, -1 };
 
     private DiffTable() {
     }
@@ -94,10 +95,11 @@ public final class DiffTable {
         final boolean hasKev = all.stream().anyMatch(e -> e.vulnerability().knownExploited() != null);
         final boolean hasShaded = all.stream().anyMatch(DiffEntry::shaded);
         final boolean hasAnalysis = all.stream().anyMatch(e -> e.vulnerability().analysis() != null);
+        final boolean hasOwners = diff.baseline().hasApplication() || diff.target().hasApplication();
 
         final int[] shown = java.util.stream.IntStream.range(0, HEADERS.length)
                 .filter(i -> (i != ANALYSIS || hasAnalysis) && (i != EPSS || hasEpss) && (i != KEV || hasKev)
-                        && (i != SHADED || hasShaded))
+                        && (i != SHADED || hasShaded) && (i != OWNER || hasOwners))
                 .toArray();
 
         final int columns = shown.length;
@@ -129,13 +131,11 @@ public final class DiffTable {
         if (all.stream().anyMatch(DiffEntry::notInManifest)) {
             lines.add("'" + DiffEntry.NOT_IN_MANIFEST + "': the manifests have no stream for this artifact.");
         }
-        final List<String> notApplicable = all.stream().map(DiffEntry::vulnerability)
-                .filter(v -> v.notApplicable() != null).map(VulnerabilityRecord::id).distinct().sorted().toList();
-        if (!notApplicable.isEmpty()) {
-            lines.add("Not applicable, kept in the report (" + all.stream().map(e -> e.vulnerability().notApplicable())
-                    .filter(java.util.Objects::nonNull).distinct().sorted().collect(Collectors.joining("; ")) + "): "
-                    + String.join(", ", notApplicable));
+        if (all.stream().anyMatch(DiffEntry::notManaged)) {
+            lines.add("'" + DiffEntry.NOT_MANAGED + "': a dependency of the application, not managed by the "
+                    + "manifests. It is fixed by upgrading it in the application.");
         }
+        lines.addAll(FindingsTable.notApplicableLines(all.stream().map(DiffEntry::vulnerability).toList()));
         return lines;
     }
 
@@ -194,16 +194,22 @@ public final class DiffTable {
                     entry.baselineVersion(),
                     entry.targetVersion(),
                     entry.shadedIn(),
+                    owner(entry),
                     v.id(),
                     severity(v),
                     epss(v),
                     kev(v),
                     entry.fixedVersion() == null ? NONE : entry.fixedVersion(),
-                    analysis(v)
+                    FindingsTable.analysis(v)
             };
             rows.add(row);
         }
         return rows;
+    }
+
+    /** The kind of owner, {@code -} when the SBOM does not tell. */
+    private static String owner(final DiffEntry entry) {
+        return entry.owner().known() ? entry.owner().type().name().toLowerCase(Locale.ROOT) : NONE;
     }
 
     private static Severity highestSeverity(final VulnerabilityRecord vulnerability) {
@@ -231,11 +237,6 @@ public final class DiffTable {
         return vulnerability.knownExploited() == null ? NONE : "yes";
     }
 
-    private static String analysis(final VulnerabilityRecord vulnerability) {
-        return vulnerability.analysis() == null ? NONE
-                : vulnerability.analysis().state().name().toLowerCase(Locale.ROOT);
-    }
-
     private static void shrink(final int[] widths, final int[] minWidths, final int maxWidth) {
         int total = Arrays.stream(widths).sum() + GAP * (widths.length - 1);
         while (total > maxWidth) {
@@ -259,7 +260,8 @@ public final class DiffTable {
             if (fitted[i].length() > widths[i]) {
                 final int kept = widths[i] - ELLIPSIS.length();
                 final int originalCol = shown[i];
-                fitted[i] = originalCol == COMPONENT ? ELLIPSIS + fitted[i].substring(fitted[i].length() - kept)
+                fitted[i] = originalCol == COMPONENT || originalCol == SHADED
+                        ? ELLIPSIS + fitted[i].substring(fitted[i].length() - kept)
                         : fitted[i].substring(0, kept) + ELLIPSIS;
             }
         }
@@ -285,6 +287,8 @@ public final class DiffTable {
                 styles[i] = RED_BOLD;
             } else if (col == SHADED && !value.equals(NONE)) {
                 styles[i] = MAGENTA;
+            } else if (col == OWNER && value.equals("application")) {
+                styles[i] = BOLD;
             } else if (col == ANALYSIS) {
                 styles[i] = analysisStyle(value);
             }
@@ -307,7 +311,9 @@ public final class DiffTable {
         }
     }
 
-    private static String analysisStyle(final String state) {
+    private static String analysisStyle(final String analysis) {
+        // The state is the first part of "<state>, not applicable"
+        final String state = analysis.split(",")[0];
         switch (state) {
             case "resolved":
             case "not_affected":

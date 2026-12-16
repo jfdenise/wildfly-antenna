@@ -38,12 +38,13 @@ import picocli.CommandLine.Parameters;
 
 /**
  * Command line entry point: scans a CycloneDX SBOM or a channel manifest and prints the vulnerabilities found, and
- * writes the SBOM enriched with them.
+ * optionally writes the SBOM enriched with them.
  */
 @Command(name = "wildfly-antenna", mixinStandardHelpOptions = true, versionProvider = Main.Version.class,
         description = "Scans a CycloneDX SBOM (compressed or not), the SBOM of an installation, the SBOM embedded in a bootable JAR "
                 + "or the streams of a channel manifest (--manifest) against Red Hat CSAF VEX data and OSV.dev. Prints the "
-                + "vulnerabilities found, and writes the SBOM enriched with them (not for a manifest).",
+                + "vulnerabilities found, and with --enriched-sbom or --output writes the SBOM enriched with them (not for a "
+                + "manifest).",
         subcommands = { Main.DiffCommand.class })
 public final class Main implements Callable<Integer> {
 
@@ -61,9 +62,14 @@ public final class Main implements Callable<Integer> {
                     + "is displayed.")
     private List<String> manifests;
 
+    @Option(names = "--enriched-sbom",
+            description = "Writes the SBOM enriched with the vulnerabilities found, which is not written by default "
+                    + "(to <name>.enriched.cdx.json next to the SBOM file or bootable JAR, or in the current directory "
+                    + "when scanning an installation directory, unless --output is given).")
+    private boolean enrichedSbom;
+
     @Option(names = { "-o", "--output" }, paramLabel = "FILE",
-            description = "The enriched SBOM to write (default: <name>.enriched.cdx.json next to the SBOM file or "
-                    + "bootable JAR, or in the current directory when scanning an installation directory).")
+            description = "The file to write the enriched SBOM to. Implies --enriched-sbom.")
     private Path output;
 
     @Mixin
@@ -80,8 +86,8 @@ public final class Main implements Callable<Integer> {
             System.err.println("Error: specify either an SBOM, an installation or a bootable JAR to scan, or --manifest");
             return 1;
         }
-        if (scanManifests && output != null) {
-            System.err.println("Error: --output cannot be used with --manifest, no SBOM is written");
+        if (scanManifests && (output != null || enrichedSbom)) {
+            System.err.println("Error: --output and --enriched-sbom cannot be used with --manifest, no SBOM is written");
             return 1;
         }
         final ConsoleLog log = new ConsoleLog(System.err, scanOptions.verbose, color());
@@ -111,16 +117,18 @@ public final class Main implements Callable<Integer> {
             FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
             return 0;
         }
+        final boolean writeSbom = enrichedSbom || output != null;
         final Path target;
         try {
-            target = output != null ? output : defaultOutput(input);
+            target = !writeSbom ? null : output != null ? output : defaultOutput(input);
         } catch (IllegalArgumentException e) {
             System.err.println("Error: " + e.getMessage());
             return 1;
         }
         final ScanResult result;
         try {
-            result = CveScanner.create(options).scan(input, target);
+            final CveScanner scanner = CveScanner.create(options);
+            result = writeSbom ? scanner.scan(input, target) : scanner.scan(input);
         } catch (IllegalArgumentException e) {
             System.err.println("Error: " + e.getMessage());
             return 1;
@@ -128,8 +136,14 @@ public final class Main implements Callable<Integer> {
         System.err.println("Scanned " + result.totalComponents() + " components: " + result.vulnerabilities().size()
                 + " vulnerabilities affecting " + result.affectedComponents().size() + " components");
         System.err.println("Jakarta EE platform: " + result.platform().summary());
+        if (!result.deployments().isEmpty()) {
+            System.err.println("Deployments: " + result.deployments().size() + " ("
+                    + String.join(", ", result.deployments()) + ")");
+        }
         System.err.println(scanOptions.jvmLine(options));
-        System.err.println("Enriched SBOM written to " + target);
+        if (writeSbom) {
+            System.err.println("Enriched SBOM written to " + target);
+        }
         FindingsTable.lines(result, scanOptions.width, color()).forEach(System.out::println);
         return 0;
     }

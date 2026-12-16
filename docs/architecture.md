@@ -7,8 +7,8 @@ in [cli.md](cli.md).
 ## Purpose
 
 The scanner finds the known vulnerabilities of the components of a WildFly distribution, and prints them as
-a table with a summary by severity. From the CycloneDX SBOM of a provisioned server it also writes the same SBOM enriched
-with them. From a channel manifest it only prints the table.
+a table with a summary by severity. From the CycloneDX SBOM of a provisioned server it can also write the same SBOM
+enriched with them, when asked to (`--enriched-sbom`). From a channel manifest it only prints the table.
 
 The central design decision is that vulnerabilities are matched on the **exact package and version** of each component,
 against public vulnerability databases. Every other choice (what is queried, what is suppressed, how confident a finding
@@ -78,13 +78,14 @@ flowchart TD
 `CveScanner.scan(ScannedSbom)` runs these steps in order:
 
 1. **Read.** `SbomReader` flattens the nested components, recording for each the component it is nested in
-   (`SbomComponent.shadedIn`, shown as `SHADED IN` in the table), completes missing group, name and version from the
-   purl.
+   (`SbomComponent.shadedIn`, shown as `SHADED IN` in the table), who ships it (`SbomComponent.owner`: server,
+   application, see the specification, section 2.5), and completes missing group, name and version from the purl.
 2. **OSV lookup.** One batch query for all distinct packages, then one request per distinct
    vulnerability for its details.
 3. **NVD fallback (optional).** Components OSV reported nothing for, whose artifact is in the CPE
    mapping, are looked up in NVD by CPE.
-4. **Suppressions.** The WildFly triage rules, applied to OSV and NVD findings.
+4. **Suppressions.** The WildFly triage rules, applied to OSV and NVD findings of the components that are not owned by
+   an application.
 5. **Correlate.** `VulnerabilityCorrelator` merges everything into one `VulnerabilityRecord` per CVE.
 6. **JVM (optional).** The OpenJDK vulnerabilities of the JVM of the options, from the Temurin VDR (the Red Hat VEX
    documents of the package for a Red Hat build of OpenJDK), merged by CVE id
